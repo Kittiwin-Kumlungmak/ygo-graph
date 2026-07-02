@@ -1,0 +1,54 @@
+{
+  "data": [
+    {
+      "id": 89631139,
+      "name": "Blue-Eyes White Dragon",
+      "type": "Normal Monster",
+      "race": "Dragon",
+      "attribute": "LIGHT",
+      "level": 8,
+      "archetype": "Blue-Eyes",
+      "desc": "This legendary dragon is a powerful engine of destruction.",
+      "misc_info": [{"views": 999999}]
+    },
+    {
+      "id": 46986414,
+      "name": "Dark Magician",
+      "type": "Normal Monster",
+      "race": "Spellcaster",
+      "attribute": "DARK",
+      "level": 7,
+      "archetype": "Dark Magician",
+      "desc": "The ultimate wizard in terms of attack and defense."
+    },
+    {
+      "id": 23434538,
+      "name": "Maxx \"C\"",
+      "type": "Effect Monster",
+      "race": "Insect",
+      "attribute": "EARTH",
+      "level": 2,
+      "desc": "During either player's turn: You can send this card from your hand to the GY.",
+      "banlist_info": {"ban_tcg": "Forbidden", "ban_ocg": "Limited"}
+    },
+    {
+      "id": 14558127,
+      "name": "Ash Blossom & Joyous Spring",
+      "type": "Effect Monster",
+      "race": "Zombie",
+      "attribute": "FIRE",
+      "level": 3,
+      "desc": "When a card or effect activates that would add a card from the Deck to the hand.",
+      "banlist_info": {"ban_ocg": "Semi-Limited"}
+    },
+    {
+      "id": 10000,
+      "name": "Generic Vanilla",
+      "type": "Normal Monster",
+      "race": "Warrior",
+      "attribute": "WIND",
+      "level": 4,
+      "desc": "A test card with no archetype and no banlist entry."
+    }
+  ]
+}
