@@ -1,12 +1,11 @@
 # TODOS
 
-## Edge Extraction (T5)
+## Generic mention constraints (T5 follow-up)
 
-- **Priority:** P0
-- **Description:** Implement dictionary-based edge extraction to populate the edges table with archetype memberships and generic card references (e.g., "Level 1 FIRE" in trap descriptions).
-- **Implementation:** Longest-match word-boundary dictionary extraction over card name + description fields. Pre-populate with known archetypes from schema. Support both archetype resolution (card → archetype id) and lazy name references (dst_label only, resolved later).
-- **Tests required:** Archetype matching, edge weight calibration, false positive minimization
-- **Scope:** Full extraction pipeline; may require cross-pass iteration (v1.5 if complex)
+- **Priority:** P1
+- **Description:** Extract category constraints that name a class rather than one card: "a Level 4 or lower monster that mentions it", "a FIRE monster", "a \"Blue-Eyes\" monster". These are real relationships but resolve to `dst_label` (a filter), not a single `dst` card id.
+- **Note:** The "monster that mentions X" case is a *query over the mention graph already built by T5*, so it stacks on top of the concrete-mention pass rather than competing with it.
+- **Scope:** Needs a small grammar for the class phrases; deferred out of the T5 core per design decision.
 
 ## Master Duel Support (v1.5)
 
@@ -48,5 +47,6 @@
 
 ## Completed
 
+- **v0.2.0.0 (2026-07-03):** T5 edge extraction — archetype-membership + quote-anchored `mentions` passes, `extract`/`stats` CLI commands. 46 tests, 98% coverage. Live: 12,065 edges from 14,422 cards.
 - **v0.1.0.0 (2026-07-03):** T1–T4 ingest pipeline. 33 tests, 98% coverage, all safety regressions verified.
 

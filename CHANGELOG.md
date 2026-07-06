@@ -2,6 +2,26 @@
 
 All notable changes to ygo-graph will be documented in this file.
 
+## [0.2.0.0] — 2026-07-03
+
+### Added
+
+- **T5 edge extraction** (`extract.py`): rebuilds the `edges` graph from stored cards in two passes.
+  - **Archetype membership**: one `archetype_member` edge per card carrying an `archetype` field (target held in `dst_label`).
+  - **Mentions**: quote-anchored longest-match over each card's `desc`. Uses Yu-Gi-Oh's own "mentions" mechanic — a card mentions another when its name is printed in the text. A trie of card names finds the longest name after each opening `"`, and requires the closing `"` so a quoted span matches a card name exactly. Handles nested-quote names (`Maxx "C"`), excludes self-mentions, and rejects prefix false-positives ("Alpha" inside "Alphas").
+  - Full-rebuild + single transaction = idempotent; re-running yields the identical graph.
+- **CLI commands**: `ygo-graph extract` (build the graph) and `ygo-graph stats` (edge counts by type, archetype count, isolated cards, most-mentioned cards).
+- **Docs**: `docs/graph-construction.md` design write-up and interactive HTML explainers (`graph-explainer.html`, `extraction-demo.html`) teaching the method.
+
+### Changed
+
+- Edge type renamed `references` → `mentions` across code and docs to match the official game term.
+
+### Notes
+
+- Live run: **12,065 edges** from 14,422 cards (8,699 archetype_member, 3,366 mentions, 646 archetypes, 4,769 isolated). Top mentioned: Polymerization, Dark Magician, Fallen of Albaz.
+- Generic category constraints ("a monster that mentions X", "a FIRE monster") are deferred — they query the mention graph rather than name one card. Tracked in TODOS.
+
 ## [0.1.0.0] — 2026-07-03
 
 ### Added
