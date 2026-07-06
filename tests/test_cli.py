@@ -1,6 +1,6 @@
 import pytest
 
-from ygo_graph import api, cli, sync
+from ygo_graph import api, cli, extract, sync
 
 
 def test_sync_success(monkeypatch, capsys, tmp_path):
@@ -31,6 +31,29 @@ def test_sync_abort_returns_1(monkeypatch, capsys):
     rc = cli.main(["sync"])
     assert rc == 1
     assert "suspicious pull" in capsys.readouterr().err
+
+
+def test_extract_command(monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr(
+        cli.extract_mod, "extract",
+        lambda db: extract.ExtractResult(cards=5, archetype_edges=2, mention_edges=3, isolated=1),
+    )
+    rc = cli.main(["extract", "--db", str(tmp_path / "x.sqlite")])
+    assert rc == 0
+    assert "extracted 5 edges" in capsys.readouterr().out
+
+
+def test_stats_command(monkeypatch, capsys):
+    monkeypatch.setattr(
+        cli.extract_mod, "stats",
+        lambda db: extract.GraphStats(
+            total_edges=5, by_type={"mentions": 3, "archetype_member": 2},
+            isolated=1, archetypes=1, top_mentioned=[("Alpha", 2)],
+        ),
+    )
+    rc = cli.main(["stats"])
+    assert rc == 0
+    assert "edges: 5" in capsys.readouterr().out
 
 
 def test_no_subcommand_errors():
