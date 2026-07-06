@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ygo-graph — edge extraction demo</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --surface: #f6f5f1;
+    --text: #1a1a18;
+    --text-secondary: #6b6a63;
+    --text-muted: #9a998f;
+    --border: #e3e1d9;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --radius: 8px;
+    --card-bg: #EEEDFE;
+    --card-text: #26215C;
+    --arch-bg: #E1F5EE;
+    --arch-text: #04342C;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #262624;
+      --surface: #302f2c;
+      --text: #f2f1ec;
+      --text-secondary: #b0afa6;
+      --text-muted: #83827a;
+      --border: #45443f;
+      --card-bg: #3C3489;
+      --card-text: #CECBF6;
+      --arch-bg: #085041;
+      --arch-text: #9FE1CB;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: var(--sans);
+    color: var(--text);
+    background: var(--bg);
+    line-height: 1.6;
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 2rem 1.5rem 4rem;
+  }
+  h1 { font-size: 22px; font-weight: 500; margin: 0 0 4px; }
+  .sub { color: var(--text-secondary); font-size: 15px; margin: 0 0 1.75rem; }
+  .preset-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  button {
+    font-size: 13px; padding: 6px 12px; border-radius: var(--radius);
+    border: 0.5px solid var(--border); background: transparent; color: var(--text);
+    cursor: pointer; font-family: var(--sans);
+  }
+  button:hover { background: var(--surface); }
+  textarea {
+    width: 100%; padding: 10px 12px; font-size: 14px; border-radius: var(--radius);
+    border: 0.5px solid var(--border); font-family: var(--sans); resize: vertical;
+    background: var(--bg); color: var(--text); line-height: 1.6;
+  }
+  .highlighted {
+    margin: 14px 0; padding: 14px 16px; background: var(--surface);
+    border-radius: var(--radius); font-size: 15px; line-height: 1.9; min-height: 24px;
+  }
+  .stats { display: flex; gap: 12px; margin-bottom: 14px; }
+  .stat { flex: 1; background: var(--surface); border-radius: var(--radius); padding: 0.75rem 1rem; }
+  .stat-label { font-size: 12px; color: var(--text-secondary); margin: 0 0 2px; }
+  .stat-val { font-size: 22px; font-weight: 500; margin: 0; }
+  .hl-card { padding: 2px 5px; border-radius: 4px; background: var(--card-bg); color: var(--card-text); }
+  .hl-arch { padding: 2px 5px; border-radius: 4px; background: var(--arch-bg); color: var(--arch-text); }
+  .edges-label { font-size: 12px; color: var(--text-secondary); margin: 0 0 6px; }
+  .edges-box { border: 0.5px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .edge-row {
+    display: flex; align-items: center; gap: 10px; padding: 8px 12px;
+    font-size: 12.5px; font-family: var(--mono);
+  }
+  .edge-row + .edge-row { border-top: 0.5px solid var(--border); }
+  .edge-num { color: var(--text-muted); min-width: 14px; }
+  .edge-desc { flex: 1; }
+  .edge-conf { color: var(--text-secondary); }
+  code { font-family: var(--mono); font-size: 0.92em; }
+  details { margin-top: 16px; }
+  summary { font-size: 13px; color: var(--text-secondary); cursor: pointer; }
+  .dict-list { margin-top: 8px; font-size: 13px; color: var(--text-secondary); line-height: 1.9; }
+  .legend { display: flex; gap: 16px; font-size: 13px; color: var(--text-secondary); margin-bottom: 1.25rem; align-items: center; }
+  .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
+</style>
+</head>
+<body>
+
+<h1>Edge extraction — live demo</h1>
+<p class="sub">Dictionary-based longest-match: how ygo-graph turns card text into graph edges (the T5 step).</p>
+
+<div class="legend">
+  <span><span class="swatch" style="background: var(--card-bg);"></span>card mention</span>
+  <span><span class="swatch" style="background: var(--arch-bg);"></span>archetype</span>
+</div>
+
+<div class="preset-row" id="preset-row">
+  <button data-preset="0">White Stone of Legend</button>
+  <button data-preset="1">Dedicated support text</button>
+  <button data-preset="2">No matches</button>
+</div>
+
+<textarea id="input" rows="3" spellcheck="false"></textarea>
+
+<div class="highlighted" id="highlighted"></div>
+
+<div class="stats">
+  <div class="stat">
+    <p class="stat-label">Matches found</p>
+    <p class="stat-val" id="stat-matches">0</p>
+  </div>
+  <div class="stat">
+    <p class="stat-label">Edges to write</p>
+    <p class="stat-val" id="stat-edges">0</p>
+  </div>
+</div>
+
+<div id="edges-out"></div>
+
+<details>
+  <summary>Dictionary used for this demo (5 cards + 2 archetypes)</summary>
+  <div class="dict-list" id="dict-list"></div>
+</details>
+
+<script>
+(function() {
+  var DICT = [
+    { name: "Blue-Eyes White Dragon", type: "card", id: 89631139 },
+    { name: "Dark Magician", type: "card", id: 46986414 },
+    { name: "Ash Blossom & Joyous Spring", type: "card", id: 14558127 },
+    { name: 'Maxx "C"', type: "card", id: 23434538 },
+    { name: "Generic Vanilla", type: "card", id: 10000 },
+    { name: "Blue-Eyes", type: "archetype", id: null },
+    { name: "Dark Magician", type: "archetype", id: null }
+  ];
+
+  var PRESETS = [
+    'This card cannot be Normal Summoned or Set. You can send this card from your hand to the Graveyard to add 1 "Blue-Eyes White Dragon" from your Deck to your hand. Its name becomes "Blue-Eyes White Dragon" while on the field or in the Graveyard.',
+    "Once per turn, you can Special Summon 1 Dark Magician from your hand, Deck, or Graveyard, ignoring its Summoning conditions, but banish it when it leaves the field. If this card is destroyed by battle: You can add 1 Ash Blossom & Joyous Spring from your Deck to your hand.",
+    "This card gains 300 ATK for each monster your opponent controls. Once per turn, during either player's turn, you can banish 1 monster from your GY to make this card gain 500 DEF until the end of the turn."
+  ];
+
+  var dictSorted = DICT.slice().sort(function(a, b) { return b.name.length - a.name.length; });
+
+  var byName = {};
+  DICT.forEach(function(d) {
+    if (!byName[d.name]) byName[d.name] = [];
+    byName[d.name].push(d.type);
+  });
+  document.getElementById("dict-list").innerHTML = Object.keys(byName).map(function(name) {
+    return escapeHtml(name) + ' <span style="color: var(--text-muted);">(' + byName[name].join(", ") + ')</span>';
+  }).join("<br>");
+
+  function escapeHtml(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function isWordChar(ch) { return /[A-Za-z0-9]/.test(ch || ""); }
+
+  function findMatches(text) {
+    var matches = [];
+    var covered = new Array(text.length).fill(false);
+    dictSorted.forEach(function(entry) {
+      var name = entry.name;
+      var startFrom = 0;
+      while (true) {
+        var idx = text.indexOf(name, startFrom);
+        if (idx === -1) break;
+        startFrom = idx + 1;
+        var before = text[idx - 1];
+        var after = text[idx + name.length];
+        if (isWordChar(before) || isWordChar(after)) continue;
+        var alreadyCovered = false;
+        for (var i = idx; i < idx + name.length; i++) {
+          if (covered[i]) { alreadyCovered = true; break; }
+        }
+        if (alreadyCovered) continue;
+        for (var j = idx; j < idx + name.length; j++) covered[j] = true;
+        var quoted = before === '"' && after === '"';
+        matches.push({
+          start: idx, end: idx + name.length, name: name,
+          type: entry.type, id: entry.id, confidence: quoted ? 1.0 : 0.85
+        });
+      }
+    });
+    matches.sort(function(a, b) { return a.start - b.start; });
+    return matches;
+  }
+
+  function render() {
+    var text = document.getElementById("input").value;
+    var matches = findMatches(text);
+
+    var html = "";
+    var cursor = 0;
+    matches.forEach(function(m) {
+      html += escapeHtml(text.slice(cursor, m.start));
+      var cls = m.type === "archetype" ? "hl-arch" : "hl-card";
+      html += '<span class="' + cls + '">' + escapeHtml(text.slice(m.start, m.end)) + "</span>";
+      cursor = m.end;
+    });
+    html += escapeHtml(text.slice(cursor));
+    document.getElementById("highlighted").innerHTML = html ||
+      '<span style="color: var(--text-muted);">Type or paste card text above</span>';
+
+    document.getElementById("stat-matches").textContent = matches.length;
+    document.getElementById("stat-edges").textContent = matches.length;
+
+    var edgesEl = document.getElementById("edges-out");
+    if (matches.length === 0) {
+      edgesEl.innerHTML = text.trim()
+        ? '<p style="font-size: 13px; color: var(--text-muted); margin: 0;">No dictionary entries matched — no edges would be written for this text.</p>'
+        : "";
+      return;
+    }
+    edgesEl.innerHTML = '<p class="edges-label">Edges this pass would write to the <code>edges</code> table</p>' +
+      '<div class="edges-box">' +
+      matches.map(function(m, i) {
+        var edgeType = m.type === "archetype" ? "archetype_member" : "mentions";
+        var target = m.type === "archetype" ? ('dst_label: "' + escapeHtml(m.name) + '"') : ("dst: " + m.id);
+        return '<div class="edge-row">' +
+          '<span class="edge-num">' + (i + 1) + '</span>' +
+          '<span class="edge-desc">type: ' + edgeType + ', ' + target + '</span>' +
+          '<span class="edge-conf">conf ' + m.confidence.toFixed(2) + '</span>' +
+          '</div>';
+      }).join("") + '</div>';
+  }
+
+  document.getElementById("input").addEventListener("input", render);
+  document.querySelectorAll("#preset-row button").forEach(function(btn) {
+    btn.addEventListener("click", function() {
+      document.getElementById("input").value = PRESETS[parseInt(btn.getAttribute("data-preset"), 10)];
+      render();
+    });
+  });
+
+  document.getElementById("input").value = PRESETS[0];
+  render();
+})();
+</script>
+</body>
+</html>
