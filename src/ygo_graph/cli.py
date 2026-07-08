@@ -65,6 +65,12 @@ def _build_parser() -> argparse.ArgumentParser:
     p_val.add_argument("--region", default="tcg", choices=["tcg", "ocg"],
                        help="Banlist region (default: tcg)")
     p_val.add_argument("--db", default=DEFAULT_DB, help=f"SQLite path (default: {DEFAULT_DB})")
+
+    p_srv = sub.add_parser("serve", help="Run the local deck-builder API server.")
+    p_srv.add_argument("--db", default=DEFAULT_DB, help=f"SQLite path (default: {DEFAULT_DB})")
+    p_srv.add_argument("--images", default="images", help="Image mirror dir (default: images)")
+    p_srv.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
+    p_srv.add_argument("--port", type=int, default=8400, help="Port (default: 8400)")
     return parser
 
 
@@ -154,6 +160,10 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_advise(args)
     if args.command == "validate":
         return _cmd_validate(args)
+    if args.command == "serve":  # pragma: no cover - blocks on uvicorn
+        from . import serve as serve_mod
+        serve_mod.run(args.db, args.images, args.host, args.port)
+        return 0
     return 1  # pragma: no cover - argparse enforces valid subcommands
 
 
