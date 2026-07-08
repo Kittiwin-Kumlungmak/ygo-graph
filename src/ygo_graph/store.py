@@ -111,6 +111,41 @@ def upsert_cards(conn: sqlite3.Connection, cards: list[dict]) -> None:
     )
 
 
+# banlist region -> cards column; shared by the advisor and deck validation.
+REGION_COLUMNS = {"tcg": "banlist_tcg", "ocg": "banlist_ocg"}
+
+
+def resolve_ids(conn: sqlite3.Connection, ids: list[int]) -> tuple[dict[int, int], list[int]]:
+    """Map .ydk passcodes to canonical card ids.
+
+    .ydk files routinely carry ALT-ART passcodes, which are card_images ids,
+    not cards.id. Unknown ids get one JSON1 pass over card_images to find
+    their canonical card. Returns ({input_id: canonical_id}, [unresolved]).
+    """
+    mapping: dict[int, int] = {}
+    unknown: list[int] = []
+    for i in ids:
+        row = conn.execute("SELECT id FROM cards WHERE id = ?", (i,)).fetchone()
+        if row is not None:
+            mapping[i] = row["id"]
+        else:
+            unknown.append(i)
+    if unknown:
+        art_rows = conn.execute(
+            "SELECT c.id AS canon, je.value ->> '$.id' AS art "
+            "FROM cards c, json_each(c.raw_json, '$.card_images') je"
+        ).fetchall()
+        art_map = {int(r["art"]): r["canon"] for r in art_rows if r["art"] is not None}
+        still: list[int] = []
+        for i in unknown:
+            if i in art_map:
+                mapping[i] = art_map[i]
+            else:
+                still.append(i)
+        unknown = still
+    return mapping, unknown
+
+
 def get_existing_hashes(conn: sqlite3.Connection) -> dict[int, str]:
     """Return {card_id: content_hash} for every stored card (for diffing)."""
     return {row["id"]: row["content_hash"] for row in conn.execute(

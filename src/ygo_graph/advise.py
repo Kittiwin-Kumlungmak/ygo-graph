@@ -37,7 +37,7 @@ from . import store
 INBOUND_WEIGHT = 2.0   # candidate's text mentions a deck card ("who wants my cards")
 OUTBOUND_WEIGHT = 1.0  # a deck card's text mentions the candidate (fetch targets etc.)
 
-REGION_COLUMNS = {"tcg": "banlist_tcg", "ocg": "banlist_ocg"}
+REGION_COLUMNS = store.REGION_COLUMNS  # re-export; canonical map lives in store
 
 
 @dataclass(frozen=True)
@@ -96,37 +96,6 @@ def _misc(row: sqlite3.Row) -> tuple[int, str]:
         return 0, ""
 
 
-def _resolve_ids(conn: sqlite3.Connection, ids: list[int]) -> tuple[dict[int, int], list[int]]:
-    """Map .ydk passcodes to canonical card ids.
-
-    .ydk files routinely carry ALT-ART passcodes, which are card_images ids,
-    not cards.id. Unknown ids get one JSON1 pass over card_images to find
-    their canonical card. Returns ({input_id: canonical_id}, [unresolved]).
-    """
-    mapping: dict[int, int] = {}
-    unknown: list[int] = []
-    for i in ids:
-        row = conn.execute("SELECT id FROM cards WHERE id = ?", (i,)).fetchone()
-        if row is not None:
-            mapping[i] = row["id"]
-        else:
-            unknown.append(i)
-    if unknown:
-        art_rows = conn.execute(
-            "SELECT c.id AS canon, je.value ->> '$.id' AS art "
-            "FROM cards c, json_each(c.raw_json, '$.card_images') je"
-        ).fetchall()
-        art_map = {int(r["art"]): r["canon"] for r in art_rows if r["art"] is not None}
-        still: list[int] = []
-        for i in unknown:
-            if i in art_map:
-                mapping[i] = art_map[i]
-            else:
-                still.append(i)
-        unknown = still
-    return mapping, unknown
-
-
 def _suggestion(row: sqlite3.Row, region_col: str,
                 reasons: tuple[str, ...], score: float, edge_count: int) -> Suggestion:
     views, tcg_date = _misc(row)
@@ -155,7 +124,7 @@ def advise_conn(conn: sqlite3.Connection, deck_ids: list[int], region: str = "tc
     state = store.read_sync_state(conn)
     synced_at = state.synced_at[:10] if state else None
 
-    id_map, unknown = _resolve_ids(conn, list(dict.fromkeys(deck_ids)))
+    id_map, unknown = store.resolve_ids(conn, list(dict.fromkeys(deck_ids)))
     deck_set = set(id_map.values())
 
     def _card(cid: int) -> sqlite3.Row:

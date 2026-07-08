@@ -99,6 +99,33 @@ def test_advise_missing_deck_file_errors(capsys):
     assert "not found" in capsys.readouterr().err
 
 
+def test_validate_command(capsys, db_path, tmp_path):
+    from ygo_graph import store
+
+    conn = store.connect(db_path)
+    with conn:
+        store.upsert_cards(conn, [
+            {"id": 1000 + i, "name": f"F{i}", "type": "Effect Monster", "desc": "x"}
+            for i in range(40)
+        ])
+    conn.close()
+    ydk = tmp_path / "d.ydk"
+    ydk.write_text("#main\n" + "\n".join(str(1000 + i) for i in range(40)) + "\n",
+                   encoding="utf-8")
+    assert cli.main(["validate", "--deck", str(ydk), "--db", db_path]) == 0
+    assert "legal" in capsys.readouterr().out
+    # 39 cards -> illegal, rc 1
+    ydk.write_text("#main\n" + "\n".join(str(1000 + i) for i in range(39)) + "\n",
+                   encoding="utf-8")
+    assert cli.main(["validate", "--deck", str(ydk), "--db", db_path]) == 1
+    assert "main_size" in capsys.readouterr().out
+
+
+def test_validate_missing_deck_file_errors(capsys):
+    assert cli.main(["validate", "--deck", "/nonexistent/deck.ydk"]) == 1
+    assert "not found" in capsys.readouterr().err
+
+
 def test_no_subcommand_errors():
     with pytest.raises(SystemExit):
         cli.main([])

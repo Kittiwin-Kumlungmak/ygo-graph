@@ -59,6 +59,12 @@ def _build_parser() -> argparse.ArgumentParser:
                        help="HTML report path (default: <deckname>-advise.html)")
     p_adv.add_argument("--images", default="images",
                        help="Image mirror dir referenced by the report (default: images)")
+
+    p_val = sub.add_parser("validate", help="Check a .ydk deck's legality for a region.")
+    p_val.add_argument("--deck", required=True, help="Path to a .ydk deck file")
+    p_val.add_argument("--region", default="tcg", choices=["tcg", "ocg"],
+                       help="Banlist region (default: tcg)")
+    p_val.add_argument("--db", default=DEFAULT_DB, help=f"SQLite path (default: {DEFAULT_DB})")
     return parser
 
 
@@ -119,6 +125,21 @@ def _cmd_advise(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_validate(args: argparse.Namespace) -> int:
+    deck_path = Path(args.deck)
+    if not deck_path.is_file():
+        print(f"error: deck file not found: {deck_path}", file=sys.stderr)
+        return 1
+    d = deck_mod.load_ydk(deck_path)
+    conn = store.connect(args.db)
+    try:
+        result = deck_mod.validate(conn, d, region=args.region)
+    finally:
+        conn.close()
+    print(result.summary())
+    return 0 if result.legal else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     if args.command == "sync":
@@ -131,6 +152,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_fetch_images(args)
     if args.command == "advise":
         return _cmd_advise(args)
+    if args.command == "validate":
+        return _cmd_validate(args)
     return 1  # pragma: no cover - argparse enforces valid subcommands
 
 
