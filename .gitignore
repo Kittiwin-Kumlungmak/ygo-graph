@@ -10,3 +10,9 @@ venv/
 .coverage
 htmlcov/
 *.sqlite
+
+# Generated raw-data bundle for the card browser (regenerate from the DB)
+docs/card-data.js
+
+# Self-hosted card images (regenerate with: ygo-graph fetch-images)
+images/

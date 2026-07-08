@@ -1,6 +1,6 @@
 import pytest
 
-from ygo_graph import api, cli, extract, sync
+from ygo_graph import api, cli, extract, images, sync
 
 
 def test_sync_success(monkeypatch, capsys, tmp_path):
@@ -54,6 +54,18 @@ def test_stats_command(monkeypatch, capsys):
     rc = cli.main(["stats"])
     assert rc == 0
     assert "edges: 5" in capsys.readouterr().out
+
+
+def test_fetch_images_command(monkeypatch, capsys, tmp_path):
+    def _fake(db, dest_dir, variants, delay, progress):
+        progress(200, 200, 200, 0, 0)  # exercise the progress callback path
+        return images.FetchResult(total=200, downloaded=200, skipped=0, failed=0)
+
+    monkeypatch.setattr(cli.images_mod, "fetch_images", _fake)
+    rc = cli.main(["fetch-images", "--db", str(tmp_path / "x.sqlite"),
+                   "--variants", "small", "--dir", str(tmp_path / "imgs")])
+    assert rc == 0
+    assert "200 downloaded" in capsys.readouterr().out
 
 
 def test_no_subcommand_errors():
