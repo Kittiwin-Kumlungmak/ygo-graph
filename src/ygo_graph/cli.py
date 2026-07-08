@@ -1,17 +1,28 @@
-"""T4/T5/T7: command-line entrypoint.
+"""T4/T5/T6/T7: command-line entrypoint.
 
     python -m ygo_graph sync         [--db PATH]   # pull cards into SQLite
     python -m ygo_graph extract      [--db PATH]   # build the edge graph
     python -m ygo_graph stats        [--db PATH]   # inspect the graph
     python -m ygo_graph fetch-images [--db PATH]   # self-host card images
+    python -m ygo_graph advise --deck my.ydk       # suggestions + HTML report
 """
 
 from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
-from . import api, extract as extract_mod, images as images_mod, sync as sync_mod
+from . import (
+    advise as advise_mod,
+    api,
+    deck as deck_mod,
+    extract as extract_mod,
+    images as images_mod,
+    report as report_mod,
+    store,
+    sync as sync_mod,
+)
 
 DEFAULT_DB = "./ygo-graph.sqlite"
 
@@ -38,6 +49,16 @@ def _build_parser() -> argparse.ArgumentParser:
                        help="Which image sizes to fetch (default: small)")
     p_img.add_argument("--delay", type=float, default=0.1,
                        help="Seconds to wait between downloads, to be polite to the CDN (default: 0.1)")
+
+    p_adv = sub.add_parser("advise", help="Suggest cards for a deck; writes an HTML report.")
+    p_adv.add_argument("--deck", required=True, help="Path to a .ydk deck file")
+    p_adv.add_argument("--region", default="tcg", choices=["tcg", "ocg"],
+                       help="Banlist region for the hard gate (default: tcg)")
+    p_adv.add_argument("--db", default=DEFAULT_DB, help=f"SQLite path (default: {DEFAULT_DB})")
+    p_adv.add_argument("--out", default=None,
+                       help="HTML report path (default: <deckname>-advise.html)")
+    p_adv.add_argument("--images", default="images",
+                       help="Image mirror dir referenced by the report (default: images)")
     return parser
 
 
@@ -73,6 +94,31 @@ def _cmd_fetch_images(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_advise(args: argparse.Namespace) -> int:
+    deck_path = Path(args.deck)
+    if not deck_path.is_file():
+        print(f"error: deck file not found: {deck_path}", file=sys.stderr)
+        return 1
+    deck = deck_mod.load_ydk(deck_path)
+    if deck.skipped_lines:
+        print(f"note: skipped {len(deck.skipped_lines)} unparseable line(s) in {deck_path.name}",
+              file=sys.stderr)
+    result = advise_mod.advise(args.db, deck.all_ids, region=args.region)
+
+    out = Path(args.out) if args.out else deck_path.with_name(f"{deck_path.stem}-advise.html")
+    conn = store.connect(args.db)
+    try:
+        out.write_text(
+            report_mod.render_html(result, conn, deck_path.stem, images_dir=args.images),
+            encoding="utf-8",
+        )
+    finally:
+        conn.close()
+    print(result.summary())
+    print(f"report: {out}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     if args.command == "sync":
@@ -83,6 +129,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_stats(args)
     if args.command == "fetch-images":
         return _cmd_fetch_images(args)
+    if args.command == "advise":
+        return _cmd_advise(args)
     return 1  # pragma: no cover - argparse enforces valid subcommands
 
 

@@ -16,3 +16,7 @@ docs/card-data.js
 
 # Self-hosted card images (regenerate with: ygo-graph fetch-images)
 images/
+
+# Generated advisor reports + scratch decks
+*-advise.html
+blue-eyes-test.ydk

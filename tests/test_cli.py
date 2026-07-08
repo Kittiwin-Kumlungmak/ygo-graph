@@ -68,6 +68,37 @@ def test_fetch_images_command(monkeypatch, capsys, tmp_path):
     assert "200 downloaded" in capsys.readouterr().out
 
 
+def test_advise_command_end_to_end(capsys, db_path, tmp_path):
+    # Full integration: seed cards, extract edges, advise a .ydk, write report.
+    from ygo_graph import extract as extract_mod_real, store
+
+    conn = store.connect(db_path)
+    with conn:
+        store.upsert_cards(conn, [
+            {"id": 1, "name": "Alpha Dragon", "archetype": "Alphas", "desc": "x",
+             "type": "Effect Monster"},
+            {"id": 2, "name": "Alpha Searcher", "archetype": "Alphas",
+             "type": "Effect Monster",
+             "desc": 'Add 1 "Alpha Dragon" from your Deck.'},
+        ])
+    extract_mod_real.extract_conn(conn)
+    conn.close()
+
+    ydk = tmp_path / "mydeck.ydk"
+    ydk.write_text("#main\n1\n", encoding="utf-8")
+    out = tmp_path / "r.html"
+    rc = cli.main(["advise", "--deck", str(ydk), "--db", db_path, "--out", str(out)])
+    assert rc == 0
+    assert "connected cards: 1" in capsys.readouterr().out
+    assert "Alpha Searcher" in out.read_text(encoding="utf-8")
+
+
+def test_advise_missing_deck_file_errors(capsys):
+    rc = cli.main(["advise", "--deck", "/nonexistent/deck.ydk"])
+    assert rc == 1
+    assert "not found" in capsys.readouterr().err
+
+
 def test_no_subcommand_errors():
     with pytest.raises(SystemExit):
         cli.main([])

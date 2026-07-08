@@ -37,3 +37,6 @@ CREATE TABLE IF NOT EXISTS edges (
   source     TEXT,
   FOREIGN KEY (src) REFERENCES cards(id)
 );
+-- The advisor filters on both endpoints ("edges into my deck" / "edges out of it").
+CREATE INDEX IF NOT EXISTS idx_edges_src ON edges(src);
+CREATE INDEX IF NOT EXISTS idx_edges_dst ON edges(dst);
