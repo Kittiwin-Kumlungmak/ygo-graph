@@ -11,6 +11,7 @@ dependencies = [
     "requests>=2.31",
     "fastapi>=0.110",
     "uvicorn>=0.29",
+    "python-multipart>=0.0.9",
 ]
 
 [project.optional-dependencies]
@@ -28,7 +29,7 @@ ygo-graph = "ygo_graph.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-ygo_graph = ["schema.sql"]
+ygo_graph = ["schema.sql", "static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

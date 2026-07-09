@@ -21,32 +21,20 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Iterator, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import advise as advise_mod
 from . import deck as deck_mod
-from . import store
+from . import store, ui
 
 DEFAULT_DB = "./ygo-graph.sqlite"
 DEFAULT_IMAGES = "./images"
 
 _CARD_FIELDS = ("id", "name", "type", "race", "attribute", "level",
                 "archetype", "desc", "banlist_tcg", "banlist_ocg")
-
-_SHELL = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>ygo-graph</title></head>
-<body style="font-family:sans-serif;max-width:640px;margin:3rem auto;">
-<h1>ygo-graph API</h1>
-<p>The deck-builder UI lands in T6d. Until then:</p>
-<ul>
-<li><code>GET /api/search?q=blue-eyes</code></li>
-<li><code>GET /api/cards/89631139</code></li>
-<li><code>POST /api/advise</code> {"deck_ids": [...], "region": "tcg"}</li>
-<li><code>POST /api/validate</code> {"main": [...], "extra": [...], "side": [...], "region": "tcg"}</li>
-<li><code>GET /images/small/89631139.jpg</code></li>
-<li><a href="/docs">/docs</a> — interactive OpenAPI</li>
-</ul></body></html>"""
 
 
 class AdviseRequest(BaseModel):
@@ -75,6 +63,7 @@ def _card_json(row: sqlite3.Row) -> dict:
 def create_app(db_path: str = DEFAULT_DB, images_dir: str = DEFAULT_IMAGES) -> FastAPI:
     app = FastAPI(title="ygo-graph", version="0.2.0")
     images = Path(images_dir)
+    app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 
     def get_conn() -> Iterator[sqlite3.Connection]:
         conn = store.connect(db_path)  # per-request: sqlite conns are thread-bound
@@ -83,9 +72,83 @@ def create_app(db_path: str = DEFAULT_DB, images_dir: str = DEFAULT_IMAGES) -> F
         finally:
             conn.close()
 
+    # ---- deck-builder UI (T6d): htmx fragments, rendering lives in ui.py ----
+
     @app.get("/", response_class=HTMLResponse)
-    def root() -> str:
-        return _SHELL
+    def root(conn: sqlite3.Connection = Depends(get_conn)) -> str:
+        return ui.render_page(ui.render_builder(conn, deck_mod.Deck(), region="tcg"))
+
+    @app.get("/ui/search", response_class=HTMLResponse)
+    def ui_search(
+        q: str = "",
+        region: str = Query(default="tcg"),
+        conn: sqlite3.Connection = Depends(get_conn),
+    ) -> str:
+        if not q.strip():
+            return '<p class="hint">type to search 14k cards</p>'
+        region_col = store.REGION_COLUMNS.get(region, "banlist_tcg")
+        rows = conn.execute(
+            "SELECT * FROM cards WHERE name LIKE ? ORDER BY name LIMIT 30",
+            (f"%{q.strip()}%",),
+        ).fetchall()
+        return ui.render_search_results(rows, region_col)
+
+    def _deck_from_form(main: list[int], extra: list[int], side: list[int]) -> deck_mod.Deck:
+        return deck_mod.Deck(main=list(main), extra=list(extra), side=list(side))
+
+    @app.post("/ui/deck", response_class=HTMLResponse)
+    def ui_deck(
+        main: list[int] = Form(default=[]),
+        extra: list[int] = Form(default=[]),
+        side: list[int] = Form(default=[]),
+        region: str = Form(default="tcg"),
+        add: int | None = Form(default=None),
+        add_zone: str = Form(default="auto"),
+        remove: int | None = Form(default=None),
+        remove_zone: str | None = Form(default=None),
+        clear: int | None = Form(default=None),
+        conn: sqlite3.Connection = Depends(get_conn),
+    ) -> str:
+        d = _deck_from_form(main, extra, side)
+        if clear:
+            d = deck_mod.Deck()
+        if add is not None:
+            if add_zone == "side":
+                d.side.append(add)
+            else:  # auto-route by card type: Extra Deck monsters go to extra
+                row = conn.execute("SELECT type FROM cards WHERE id = ?", (add,)).fetchone()
+                if row is not None and deck_mod.is_extra_type(row["type"] or ""):
+                    d.extra.append(add)
+                else:
+                    d.main.append(add)
+        if remove is not None and remove_zone in ("main", "extra", "side"):
+            zone = getattr(d, remove_zone)
+            if remove in zone:
+                zone.remove(remove)  # one copy per click
+        return ui.render_builder(conn, d, region=region)
+
+    @app.post("/ui/import", response_class=HTMLResponse)
+    def ui_import(
+        ydk_file: UploadFile = File(...),
+        region: str = Form(default="tcg"),
+        conn: sqlite3.Connection = Depends(get_conn),
+    ) -> str:
+        # sync on purpose: the sqlite conn from get_conn is thread-bound, and a
+        # sync endpoint runs in the same threadpool thread as its dependency.
+        text = ydk_file.file.read().decode("utf-8", errors="replace")
+        return ui.render_builder(conn, deck_mod.parse_ydk(text), region=region)
+
+    @app.post("/ui/export")
+    def ui_export(
+        main: list[int] = Form(default=[]),
+        extra: list[int] = Form(default=[]),
+        side: list[int] = Form(default=[]),
+    ) -> PlainTextResponse:
+        text = deck_mod.serialize_ydk(_deck_from_form(main, extra, side))
+        return PlainTextResponse(
+            text, media_type="application/octet-stream",
+            headers={"Content-Disposition": 'attachment; filename="deck.ydk"'},
+        )
 
     @app.get("/api/search")
     def search(

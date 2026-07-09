@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "deck-builder",
+      "runtimeExecutable": ".venv/bin/python",
+      "runtimeArgs": ["-m", "ygo_graph", "serve", "--port", "8400"],
+      "port": 8400
+    }
+  ]
+}

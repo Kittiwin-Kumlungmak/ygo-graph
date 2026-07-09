@@ -114,7 +114,7 @@ class ValidationResult:
         return "\n".join(lines)
 
 
-def _is_extra_type(card_type: str) -> bool:
+def is_extra_type(card_type: str) -> bool:
     t = card_type.lower()
     return any(m in t for m in _EXTRA_MARKERS)
 
@@ -182,10 +182,10 @@ def validate(conn: sqlite3.Connection, deck: Deck, region: str = "tcg") -> Valid
             if _is_unplayable(row["type"] or ""):
                 issues.append(Issue("unplayable",
                                     f'"{row["name"]}" ({row["type"]}) is not a playable deck card'))
-            elif must_be_extra and not _is_extra_type(row["type"] or ""):
+            elif must_be_extra and not is_extra_type(row["type"] or ""):
                 issues.append(Issue("main_in_extra",
                                     f'"{row["name"]}" does not belong in the extra deck'))
-            elif not must_be_extra and _is_extra_type(row["type"] or ""):
+            elif not must_be_extra and is_extra_type(row["type"] or ""):
                 issues.append(Issue("extra_in_main",
                                     f'"{row["name"]}" is an Extra Deck monster (found in {section})'))
 
