@@ -2,6 +2,54 @@
 
 All notable changes to ygo-graph will be documented in this file.
 
+## [0.3.0.0] — 2026-07-09
+
+The deckbuilding advisor and builder — the product the graph was built for.
+
+### Added
+
+- **T6a advisor core** (`advise.py`): `advise(deck_ids, region)` produces sectioned
+  suggestions — archetype roster (reference, unranked), connected cards
+  (mention-weighted: inbound 2.0 / outbound 1.0, ties by edge count → newest print →
+  name), and a curated **staples** signal (`staples.py`) so graph-isolated hand
+  traps/staples stay visible. Banlist hard-gate per region; in-deck cards excluded;
+  `views` is display-only, never a rank input. Alt-art passcodes resolve to canonical
+  ids. Emits a self-contained `advise-report.html` (image, text, reason, score per
+  suggestion) — the validation artifact for judging quality on real decks.
+- **T6b deck I/O + legality** (`deck.py`): forgiving `.ydk` parse/serialize
+  (round-trip stable) plus `validate()` — section sizes (main 40-60, extra/side ≤15),
+  per-region banlist copy caps (Forbidden/Limited/Semi counted by canonical id across
+  all zones so alt-arts can't dodge the cap), Extra-Deck zone typing, and
+  Token/Skill-Card rejection. `validate` CLI command.
+- **T6c API** (`serve.py`): thin FastAPI layer — `search`, `card detail`, `advise`,
+  `validate`, and local image serving with the cropped→full fallback (196 CDN-gap
+  cards). All logic delegates to the library; OpenAPI at `/docs` is the contract for
+  future web/mobile clients. `ygo-graph serve`.
+- **T6d deck-builder UI** (`ui.py`): zero-build htmx frontend (vendored, offline).
+  Card search with thumbnails + banlist badges, click-to-add with auto main/extra
+  routing, one-copy-per-click removal, live legality bar ("banlist as of sync …"),
+  the sectioned advisor panel updating as the deck changes, `.ydk` import/export, and
+  region switch. Server holds no session state (deck lives in the form).
+- **T7 self-hosted images** (`images.py`): polite, resumable, atomic-write fetcher for
+  YGOPRODeck card images (small/cropped/full, alt arts included). `fetch-images`
+  command. Live: 43,562 files / 4.6GB self-hosted.
+- **Raw card-data browser** (`docs/card-browser.html`) for inspecting stored cards.
+
+### Changed
+
+- Edge type renamed `references` → `mentions` (official game term); documented across
+  the graph explainer + design doc.
+- `store.py` gained `resolve_ids()` (alt-art passcode resolution) and `REGION_COLUMNS`,
+  shared by the advisor and validator. Added `idx_edges_src` / `idx_edges_dst`.
+- Dependencies: `fastapi`, `uvicorn`, `python-multipart` (+ `httpx` for tests).
+
+### Notes
+
+- v1 promise is **synergy completeness + legality**, not a meta oracle (no usage data).
+  Generic-constraint edges ("a Fusion Normal Spell", "a FIRE monster") remain deferred
+  (TODOS) — the curated staples list covers the sharpest gap for now.
+- 103 tests, 97% coverage. Dogfood gate on a real Blue-Eyes deck: passed.
+
 ## [0.2.0.0] — 2026-07-03
 
 ### Added

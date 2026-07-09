@@ -20,3 +20,6 @@ images/
 # Generated advisor reports + scratch decks
 *-advise.html
 blue-eyes-test.ydk
+
+# Scratch dogfood decks + reports
+data/

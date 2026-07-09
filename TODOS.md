@@ -15,19 +15,18 @@
 - **Scope:** Research + schema already prepared (banlist_md column exists, NULL in v1)
 - **Timeline:** Post-launch iteration, deferred per user request
 
-## Deckbuilding Advisor (v1.1+)
+## Hosted app + mobile (post-dogfood)
 
-- **Priority:** P0
-- **Description:** Query interface to recommend synergistic cards for a given deck. Combines banlist constraints (region-specific), archetype membership, and generic reference edges.
-- **Implementation:** Multi-factor ranking: archetype synergy (high), banlist status (hard gate), reference weight (medium). Start with all-fields search, then refine by user filter.
-- **Tests required:** Ranking correctness, banlist application, edge case handling
-- **Scope:** CLI command `ygo-graph advise [--deck FILE] [--region TCG|OCG|MD]`
+- **Priority:** P1
+- **Description:** Next.js web app on Vercel + React Native (Expo) mobile, both against the FastAPI API on a persistent host (Fly/Railway/Render); card images to object storage/CDN.
+- **Note:** The `/api/*` contract (OpenAPI at `/docs`) and the library-core split are already in place from T6c, so this is a client + hosting effort, not a rewrite.
+- **Scope:** Deferred until the local htmx builder has been dogfooded enough to trust the advisor.
 
-## API/Service Layer (future)
+## Advisor ranking tuning (from dogfood)
 
 - **Priority:** P2
-- **Description:** Expose deckbuilding logic as HTTP API (FastAPI or similar) for front-end integration.
-- **Scope:** Out of scope for v1; defer to v2+
+- **Description:** Tune mention weights, tiebreaks, and staples list based on real-deck usage. Consider surprise/inverse-frequency ranking so obvious archetype cards don't dominate.
+- **Context:** Outside voice (eng review) predicted named-only edges skew toward older cards; watch for it while dogfooding. Weights live in `advise.py` (INBOUND_WEIGHT/OUTBOUND_WEIGHT); staples in `staples.py`.
 
 ## Retry/Backoff on API Calls
 
@@ -47,6 +46,7 @@
 
 ## Completed
 
+- **v0.3.0.0 (2026-07-09):** T6 advisor + deck builder (advise/deck/report/serve/ui) and T7 self-hosted images. Sectioned mention-weighted advisor, `.ydk` legality, thin FastAPI, zero-build htmx UI. 103 tests, 97% coverage. Dogfood gate passed on a real Blue-Eyes deck.
 - **v0.2.0.0 (2026-07-03):** T5 edge extraction — archetype-membership + quote-anchored `mentions` passes, `extract`/`stats` CLI commands. 46 tests, 98% coverage. Live: 12,065 edges from 14,422 cards.
 - **v0.1.0.0 (2026-07-03):** T1–T4 ingest pipeline. 33 tests, 98% coverage, all safety regressions verified.
 
