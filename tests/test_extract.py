@@ -92,23 +92,24 @@ def test_result_counts_and_isolated(db_path):
     assert result.archetype_edges == 2
     # Caller: {1,2}=2, Alpha Dragon: {1}=1, Handtrap: {5}=1  -> 4 mentions.
     assert result.mention_edges == 4
-    # Gamma(4), Maxx "C"(5)? Maxx "C" is mentioned by Handtrap so NOT isolated.
-    # Isolated (no edge in or out): Gamma(4), Sentinel(7). Alpha/AlphaDragon have
-    # archetype edges; Caller/Handtrap have outgoing; Alpha & Maxx"C" are dst of
-    # incoming mentions.
-    assert result.isolated == 2
+    # Sentinel quotes "Alphas" (an archetype, not a card) -> 1 archetype_ref.
+    assert result.archetype_ref_edges == 1
+    # Only Gamma(4) is isolated now: its sole quote is a self-mention. Sentinel(7)
+    # gained an archetype_ref edge, so it is no longer isolated.
+    assert result.isolated == 1
 
 
 def test_extract_is_idempotent(db_path):
     _seed(db_path, CARDS)
     first = extract.extract(db_path)
     second = extract.extract(db_path)
-    assert (first.archetype_edges, first.mention_edges) == \
-           (second.archetype_edges, second.mention_edges)
+    assert (first.archetype_edges, first.mention_edges, first.archetype_ref_edges) == \
+           (second.archetype_edges, second.mention_edges, second.archetype_ref_edges)
     conn = store.connect(db_path)
     total = conn.execute("SELECT COUNT(*) FROM edges").fetchone()[0]
     conn.close()
-    assert total == first.archetype_edges + first.mention_edges
+    assert total == (first.archetype_edges + first.mention_edges
+                     + first.archetype_ref_edges)
 
 
 def test_reextract_reflects_card_changes(db_path):
@@ -132,12 +133,77 @@ def test_stats_shape(db_path):
     _seed(db_path, CARDS)
     extract.extract(db_path)
     s = extract.stats(db_path)
-    assert s.by_type == {"archetype_member": 2, "mentions": 4}
-    assert s.total_edges == 6
+    assert s.by_type == {"archetype_member": 2, "mentions": 4, "archetype_ref": 1}
+    assert s.total_edges == 7
     assert s.archetypes == 1  # only "Alphas"
-    assert s.isolated == 2
+    assert s.isolated == 1
+    # Two summon lines: Sentinel's "Alphas" ref, and Alpha Dragon's "Special
+    # Summon this card" sentence (which also quotes "Alpha").
+    assert s.by_verb.get("summons") == 2
     # Alpha (id 1) is mentioned by Caller and Alpha Dragon -> top with degree 2.
     assert s.top_mentioned[0] == ("Alpha", 2)
+
+
+def test_archetype_ref_edge_carries_verb(db_path):
+    _seed(db_path, CARDS)
+    extract.extract(db_path)
+    conn = store.connect(db_path)
+    row = conn.execute(
+        "SELECT dst_label, verb FROM edges WHERE type='archetype_ref' AND src=7"
+    ).fetchone()
+    conn.close()
+    assert row["dst_label"] == "Alphas"
+    assert row["verb"] == "summons"  # 'Special Summon 1 "Alphas" monster'
+
+
+def test_verb_stored_on_mention_edge(db_path):
+    _seed(db_path, [
+        {"id": 10, "name": "Seeker", "type": "Effect Monster",
+         "desc": 'Add 1 "Target" from your Deck to your hand.'},
+        {"id": 11, "name": "Target", "type": "Effect Monster", "desc": "x"},
+    ])
+    extract.extract(db_path)
+    conn = store.connect(db_path)
+    verb = conn.execute(
+        "SELECT verb FROM edges WHERE type='mentions' AND src=10 AND dst=11"
+    ).fetchone()["verb"]
+    conn.close()
+    assert verb == "searches"
+
+
+def test_self_archetype_reference_kept(db_path):
+    # An archetypal searcher references its OWN archetype ("add 1 'X' card"):
+    # this is the combo seed the discovery graph exists for — it must be kept.
+    _seed(db_path, [
+        {"id": 1, "name": "Alpha", "archetype": "Alphas", "type": "Effect Monster",
+         "desc": "x"},
+        {"id": 20, "name": "Alpha Chief", "archetype": "Alphas", "type": "Effect Monster",
+         "desc": 'You can add 1 "Alphas" card from your Deck to your hand.'},
+    ])
+    extract.extract(db_path)
+    conn = store.connect(db_path)
+    row = conn.execute(
+        "SELECT dst_label, verb FROM edges WHERE type='archetype_ref' AND src=20"
+    ).fetchone()
+    conn.close()
+    assert row["dst_label"] == "Alphas" and row["verb"] == "searches"
+
+
+def test_migration_adds_verb_column_to_old_db(tmp_path):
+    import sqlite3
+    p = str(tmp_path / "old.sqlite")
+    # Simulate a pre-verb DB: edges table without the verb column.
+    old = sqlite3.connect(p)
+    old.executescript(
+        "CREATE TABLE edges (src INTEGER, dst INTEGER, dst_label TEXT, type TEXT, "
+        "weight REAL, confidence REAL, source TEXT);"
+    )
+    old.close()
+    conn = store.connect(p)  # should ALTER in the verb column
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(edges)")}
+    assert "verb" in cols
+    conn.close()
+    store.connect(p).close()  # second connect must be a no-op (idempotent guard)
 
 
 def test_summaries_render(db_path):

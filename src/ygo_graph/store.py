@@ -62,12 +62,25 @@ def content_hash(card: dict) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Additive migrations for DBs created before a column existed.
+
+    `schema.sql` only shapes FRESH tables (CREATE ... IF NOT EXISTS), and SQLite
+    has no ADD COLUMN IF NOT EXISTS — so an existing DB needs a guarded ALTER.
+    Idempotent: guarded on pragma table_info so a second connect is a no-op.
+    """
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(edges)")}
+    if "verb" not in cols:
+        conn.execute("ALTER TABLE edges ADD COLUMN verb TEXT")
+
+
 def connect(db_path: str) -> sqlite3.Connection:
-    """Open the DB, enforce FKs, and apply the idempotent schema."""
+    """Open the DB, enforce FKs, and apply the idempotent schema + migrations."""
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA_PATH.read_text())
+    _migrate(conn)
     return conn
 
 

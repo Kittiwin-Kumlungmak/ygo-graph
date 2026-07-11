@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS edges (
   src        INTEGER NOT NULL,
   dst        INTEGER,
   dst_label  TEXT,                        -- archetype/name targets not yet card-resolved
-  type       TEXT NOT NULL,
+  type       TEXT NOT NULL,               -- archetype_member | mentions | archetype_ref
+  verb       TEXT,                        -- searches|summons|revives|discards|material|treated_as|NULL
   weight     REAL DEFAULT 1.0,
   confidence REAL DEFAULT 1.0,
   source     TEXT,
