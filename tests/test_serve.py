@@ -10,7 +10,7 @@ CARDS = [
     {"id": 1, "name": "Alpha Dragon", "archetype": "Alphas", "type": "Effect Monster",
      "desc": "x", "misc_info": [{"views": 42, "tcg_date": "2020-01-01"}]},
     {"id": 2, "name": "Alpha Searcher", "archetype": "Alphas", "type": "Effect Monster",
-     "desc": 'Add 1 "Alpha Dragon" from your Deck.'},
+     "desc": 'Add 1 "Alpha Dragon" from your Deck to your hand.'},
     {"id": 3, "name": "Fusion Guy", "type": "Fusion Monster", "desc": "x"},
 ]
 
@@ -78,3 +78,47 @@ def test_image_serving_and_cropped_fallback(client):
     assert client.get("/images/small/999.jpg").status_code == 404
     # unknown variant is a validation error, not a path lookup
     assert client.get("/images/huge/1.jpg").status_code == 422
+
+
+def test_explore_endpoint(client):
+    r = client.get("/api/explore", params={"card_id": 2, "region": "ocg"})
+    assert r.status_code == 200
+    nb = {n["card_id"]: n for n in r.json()["neighbors"]}
+    assert nb[1]["verb"] == "searches"          # Alpha Searcher -> Alpha Dragon
+    assert client.get("/api/explore", params={"card_id": 999}).status_code == 404
+    assert client.get("/api/explore",
+                      params={"card_id": 1, "region": "md"}).status_code == 422
+
+
+def test_combos_endpoint_shape(client):
+    r = client.post("/api/combos", json={"deck_ids": [2], "region": "ocg"})
+    assert r.status_code == 200 and "lines" in r.json()
+
+
+def test_status_endpoint(client):
+    r = client.get("/api/status")
+    assert r.status_code == 200
+    assert set(r.json()) == {"synced_at", "database_version", "card_count"}
+
+
+def test_decks_crud(client):
+    created = client.post("/api/decks", json={"name": "My Deck", "ydk": "#main\n1\n",
+                                              "region": "ocg"})
+    did = created.json()["id"]
+    assert client.get("/api/decks").json()[0]["name"] == "My Deck"
+    assert client.get(f"/api/decks/{did}").json()["ydk"] == "#main\n1\n"
+    assert client.put(f"/api/decks/{did}",
+                      json={"name": "Renamed", "ydk": "#main\n2\n", "region": "tcg"}).status_code == 200
+    assert client.get(f"/api/decks/{did}").json()["name"] == "Renamed"
+    assert client.delete(f"/api/decks/{did}").status_code == 200
+    assert client.get(f"/api/decks/{did}").status_code == 404
+    assert client.put("/api/decks/999",
+                      json={"name": "x", "ydk": "y", "region": "ocg"}).status_code == 404
+
+
+def test_cors_headers_on_api_and_images(client):
+    origin = {"Origin": "http://localhost:3000"}
+    assert client.get("/api/status", headers=origin).headers.get("access-control-allow-origin") == "*"
+    # images too — the canvas draws them with crossOrigin from another origin
+    assert client.get("/images/small/1.jpg",
+                      headers=origin).headers.get("access-control-allow-origin") == "*"

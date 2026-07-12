@@ -38,14 +38,16 @@ SEARCHES = "searches"
 SUMMONS = "summons"
 REVIVES = "revives"
 DISCARDS = "discards"
-MATERIAL = "material"
+MATERIAL = "material"          # src (extra-deck) is SUMMONED USING dst (its material)
+MATERIAL_FOR = "material_for"  # src is USED AS material to make dst — opposite arrow
 TREATED_AS = "treated_as"
 
-VERBS = (SEARCHES, SUMMONS, REVIVES, DISCARDS, MATERIAL, TREATED_AS)
+VERBS = (SEARCHES, SUMMONS, REVIVES, DISCARDS, MATERIAL, MATERIAL_FOR, TREATED_AS)
 
 # Across occurrences of one pair, prefer the most narration-useful verb.
 # (searches/summon/revive are the discovery money-verbs; identity is least useful.)
-_RANK = {SEARCHES: 0, SUMMONS: 1, REVIVES: 2, DISCARDS: 3, MATERIAL: 4, TREATED_AS: 5}
+_RANK = {SEARCHES: 0, SUMMONS: 1, REVIVES: 2, DISCARDS: 3,
+         MATERIAL: 4, MATERIAL_FOR: 5, TREATED_AS: 6}
 
 _NEGATION = ("cannot", "except", "can only")
 _CLAUSE_SPLIT = re.compile(r"[,;:]")
@@ -83,9 +85,13 @@ def classify(text: str, start: int, end: int, is_extra: bool = False) -> str | N
     if pre.endswith("treated as") or pre.endswith("becomes"):
         return TREATED_AS
 
-    # 2. material — extra-deck first line (the material list), or explicit wording
-    if (is_extra and lo == 0) or "material" in low:
+    # 2. material — two opposite orientations, disambiguated by context:
+    #    first line of an Extra-Deck monster = its material list (made FROM dst);
+    #    "as material" in effect text = src is used to MAKE dst.
+    if is_extra and lo == 0:
         return MATERIAL
+    if "material" in low:
+        return MATERIAL_FOR
 
     # 3. negation guard — scope to the clause the span sits in
     clause_start = lo

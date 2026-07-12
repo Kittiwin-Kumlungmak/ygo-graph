@@ -26,6 +26,17 @@ CREATE TABLE IF NOT EXISTS sync_state (
   card_count        INTEGER
 );
 
+-- Saved decks (T8c). `user_id` is a placeholder for the hosted/multi-user
+-- future; today everything is the single local user (NULL).
+CREATE TABLE IF NOT EXISTS decks (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id     TEXT,
+  name        TEXT NOT NULL,
+  ydk         TEXT NOT NULL,
+  region      TEXT NOT NULL DEFAULT 'ocg',
+  updated_at  TEXT NOT NULL
+);
+
 -- Created now, populated in the extraction phase (T5+).
 CREATE TABLE IF NOT EXISTS edges (
   src        INTEGER NOT NULL,

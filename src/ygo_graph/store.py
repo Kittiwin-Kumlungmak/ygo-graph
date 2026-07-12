@@ -200,3 +200,53 @@ def write_sync_state(
         """,
         (database_version, last_update, _now(), card_count),
     )
+
+
+# --- saved decks (T8c) — self-committing single operations ------------------
+
+@dataclass(frozen=True)
+class SavedDeck:
+    id: int
+    name: str
+    ydk: str
+    region: str
+    updated_at: str
+
+
+def _saved(row: sqlite3.Row) -> SavedDeck:
+    return SavedDeck(row["id"], row["name"], row["ydk"], row["region"], row["updated_at"])
+
+
+def save_deck(conn: sqlite3.Connection, name: str, ydk: str, region: str = "ocg") -> int:
+    with conn:
+        cur = conn.execute(
+            "INSERT INTO decks (name, ydk, region, updated_at) VALUES (?, ?, ?, ?)",
+            (name, ydk, region, _now()),
+        )
+    return cur.lastrowid
+
+
+def list_decks(conn: sqlite3.Connection) -> list[SavedDeck]:
+    return [_saved(r) for r in conn.execute(
+        "SELECT * FROM decks ORDER BY updated_at DESC")]
+
+
+def get_deck(conn: sqlite3.Connection, deck_id: int) -> SavedDeck | None:
+    row = conn.execute("SELECT * FROM decks WHERE id = ?", (deck_id,)).fetchone()
+    return _saved(row) if row else None
+
+
+def update_deck(conn: sqlite3.Connection, deck_id: int, name: str, ydk: str,
+                region: str) -> bool:
+    with conn:
+        cur = conn.execute(
+            "UPDATE decks SET name=?, ydk=?, region=?, updated_at=? WHERE id=?",
+            (name, ydk, region, _now(), deck_id),
+        )
+    return cur.rowcount > 0
+
+
+def delete_deck(conn: sqlite3.Connection, deck_id: int) -> bool:
+    with conn:
+        cur = conn.execute("DELETE FROM decks WHERE id = ?", (deck_id,))
+    return cur.rowcount > 0

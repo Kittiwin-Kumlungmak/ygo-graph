@@ -35,8 +35,11 @@ def test_material_first_line_extra_deck():
     assert _v(text, "Fallen of Albaz", is_extra=True) == verbs.MATERIAL
 
 
-def test_material_keyword():
-    assert _v('You can use "Alpha" as Fusion Material for this summon.', "Alpha") == verbs.MATERIAL
+def test_material_for_keyword_is_reverse_orientation():
+    # "as material" -> the quoted card is USED to make something (opposite of a
+    # first-line material list). Distinct verb so narration points the right way.
+    assert _v('You can use "Alpha" as Fusion Material for this summon.', "Alpha") \
+        == verbs.MATERIAL_FOR
 
 
 def test_treated_as_identity():

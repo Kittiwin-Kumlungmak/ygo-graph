@@ -22,13 +22,14 @@ from pathlib import Path
 from typing import Iterator, Literal
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import advise as advise_mod
 from . import deck as deck_mod
-from . import store, ui
+from . import store, trace as trace_mod, ui
 
 DEFAULT_DB = "./ygo-graph.sqlite"
 DEFAULT_IMAGES = "./images"
@@ -49,6 +50,17 @@ class ValidateRequest(BaseModel):
     region: Literal["tcg", "ocg"] = "tcg"
 
 
+class CombosRequest(BaseModel):
+    deck_ids: list[int]
+    region: Literal["tcg", "ocg"] = "ocg"
+
+
+class DeckPayload(BaseModel):
+    name: str
+    ydk: str
+    region: Literal["tcg", "ocg"] = "ocg"
+
+
 def _card_json(row: sqlite3.Row) -> dict:
     out = {k: row[k] for k in _CARD_FIELDS}
     try:  # display-only extras from raw_json
@@ -60,10 +72,20 @@ def _card_json(row: sqlite3.Row) -> dict:
     return out
 
 
-def create_app(db_path: str = DEFAULT_DB, images_dir: str = DEFAULT_IMAGES) -> FastAPI:
-    app = FastAPI(title="ygo-graph", version="0.2.0")
+def create_app(db_path: str = DEFAULT_DB, images_dir: str = DEFAULT_IMAGES,
+               cors_origins: list[str] | None = None) -> FastAPI:
+    app = FastAPI(title="ygo-graph", version="0.3.0")
     images = Path(images_dir)
     app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
+    # CORS covers ALL routes incl. /images — the Cytoscape canvas draws card
+    # images with crossOrigin, so the future Next.js client at another origin
+    # needs ACAO headers on image responses too, not just the JSON API.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins or ["*"],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
     def get_conn() -> Iterator[sqlite3.Connection]:
         conn = store.connect(db_path)  # per-request: sqlite conns are thread-bound
@@ -179,6 +201,63 @@ def create_app(db_path: str = DEFAULT_DB, images_dir: str = DEFAULT_IMAGES) -> F
         d = deck_mod.Deck(main=req.main, extra=req.extra, side=req.side)
         result = deck_mod.validate(conn, d, region=req.region)
         return asdict(result)
+
+    # ---- discovery graph (T8c): explore neighbors + combo lines --------------
+
+    @app.get("/api/explore")
+    def explore(
+        card_id: int = Query(...),
+        region: Literal["tcg", "ocg"] = "ocg",
+        limit: int = Query(default=12, ge=1, le=40),
+        conn: sqlite3.Connection = Depends(get_conn),
+    ) -> dict:
+        if conn.execute("SELECT 1 FROM cards WHERE id=?", (card_id,)).fetchone() is None:
+            raise HTTPException(status_code=404, detail=f"card {card_id} not found")
+        return asdict(trace_mod.explore(conn, card_id, region=region, limit=limit))
+
+    @app.post("/api/combos")
+    def combos(req: CombosRequest, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        lines = trace_mod.combos(conn, req.deck_ids, region=req.region)
+        return {"lines": [asdict(ln) for ln in lines]}
+
+    # ---- saved decks (T8c) ---------------------------------------------------
+
+    @app.get("/api/decks")
+    def decks_list(conn: sqlite3.Connection = Depends(get_conn)) -> list[dict]:
+        return [asdict(d) for d in store.list_decks(conn)]
+
+    @app.post("/api/decks")
+    def decks_create(p: DeckPayload, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        return {"id": store.save_deck(conn, p.name, p.ydk, p.region)}
+
+    @app.get("/api/decks/{deck_id}")
+    def decks_get(deck_id: int, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        d = store.get_deck(conn, deck_id)
+        if d is None:
+            raise HTTPException(status_code=404, detail=f"deck {deck_id} not found")
+        return asdict(d)
+
+    @app.put("/api/decks/{deck_id}")
+    def decks_update(deck_id: int, p: DeckPayload,
+                     conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        if not store.update_deck(conn, deck_id, p.name, p.ydk, p.region):
+            raise HTTPException(status_code=404, detail=f"deck {deck_id} not found")
+        return {"ok": True}
+
+    @app.delete("/api/decks/{deck_id}")
+    def decks_delete(deck_id: int, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        if not store.delete_deck(conn, deck_id):
+            raise HTTPException(status_code=404, detail=f"deck {deck_id} not found")
+        return {"ok": True}
+
+    @app.get("/api/status")
+    def status(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        st = store.read_sync_state(conn)
+        return {
+            "synced_at": st.synced_at if st else None,
+            "database_version": st.database_version if st else None,
+            "card_count": st.card_count if st else 0,
+        }
 
     @app.get("/images/{variant}/{art_id}.jpg")
     def image(variant: Literal["small", "cropped", "full"], art_id: int) -> FileResponse:
