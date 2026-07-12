@@ -62,12 +62,25 @@ def content_hash(card: dict) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Additive migrations for DBs created before a column existed.
+
+    `schema.sql` only shapes FRESH tables (CREATE ... IF NOT EXISTS), and SQLite
+    has no ADD COLUMN IF NOT EXISTS — so an existing DB needs a guarded ALTER.
+    Idempotent: guarded on pragma table_info so a second connect is a no-op.
+    """
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(edges)")}
+    if "verb" not in cols:
+        conn.execute("ALTER TABLE edges ADD COLUMN verb TEXT")
+
+
 def connect(db_path: str) -> sqlite3.Connection:
-    """Open the DB, enforce FKs, and apply the idempotent schema."""
+    """Open the DB, enforce FKs, and apply the idempotent schema + migrations."""
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA_PATH.read_text())
+    _migrate(conn)
     return conn
 
 
@@ -111,6 +124,41 @@ def upsert_cards(conn: sqlite3.Connection, cards: list[dict]) -> None:
     )
 
 
+# banlist region -> cards column; shared by the advisor and deck validation.
+REGION_COLUMNS = {"tcg": "banlist_tcg", "ocg": "banlist_ocg"}
+
+
+def resolve_ids(conn: sqlite3.Connection, ids: list[int]) -> tuple[dict[int, int], list[int]]:
+    """Map .ydk passcodes to canonical card ids.
+
+    .ydk files routinely carry ALT-ART passcodes, which are card_images ids,
+    not cards.id. Unknown ids get one JSON1 pass over card_images to find
+    their canonical card. Returns ({input_id: canonical_id}, [unresolved]).
+    """
+    mapping: dict[int, int] = {}
+    unknown: list[int] = []
+    for i in ids:
+        row = conn.execute("SELECT id FROM cards WHERE id = ?", (i,)).fetchone()
+        if row is not None:
+            mapping[i] = row["id"]
+        else:
+            unknown.append(i)
+    if unknown:
+        art_rows = conn.execute(
+            "SELECT c.id AS canon, je.value ->> '$.id' AS art "
+            "FROM cards c, json_each(c.raw_json, '$.card_images') je"
+        ).fetchall()
+        art_map = {int(r["art"]): r["canon"] for r in art_rows if r["art"] is not None}
+        still: list[int] = []
+        for i in unknown:
+            if i in art_map:
+                mapping[i] = art_map[i]
+            else:
+                still.append(i)
+        unknown = still
+    return mapping, unknown
+
+
 def get_existing_hashes(conn: sqlite3.Connection) -> dict[int, str]:
     """Return {card_id: content_hash} for every stored card (for diffing)."""
     return {row["id"]: row["content_hash"] for row in conn.execute(
@@ -152,3 +200,53 @@ def write_sync_state(
         """,
         (database_version, last_update, _now(), card_count),
     )
+
+
+# --- saved decks (T8c) — self-committing single operations ------------------
+
+@dataclass(frozen=True)
+class SavedDeck:
+    id: int
+    name: str
+    ydk: str
+    region: str
+    updated_at: str
+
+
+def _saved(row: sqlite3.Row) -> SavedDeck:
+    return SavedDeck(row["id"], row["name"], row["ydk"], row["region"], row["updated_at"])
+
+
+def save_deck(conn: sqlite3.Connection, name: str, ydk: str, region: str = "ocg") -> int:
+    with conn:
+        cur = conn.execute(
+            "INSERT INTO decks (name, ydk, region, updated_at) VALUES (?, ?, ?, ?)",
+            (name, ydk, region, _now()),
+        )
+    return cur.lastrowid
+
+
+def list_decks(conn: sqlite3.Connection) -> list[SavedDeck]:
+    return [_saved(r) for r in conn.execute(
+        "SELECT * FROM decks ORDER BY updated_at DESC")]
+
+
+def get_deck(conn: sqlite3.Connection, deck_id: int) -> SavedDeck | None:
+    row = conn.execute("SELECT * FROM decks WHERE id = ?", (deck_id,)).fetchone()
+    return _saved(row) if row else None
+
+
+def update_deck(conn: sqlite3.Connection, deck_id: int, name: str, ydk: str,
+                region: str) -> bool:
+    with conn:
+        cur = conn.execute(
+            "UPDATE decks SET name=?, ydk=?, region=?, updated_at=? WHERE id=?",
+            (name, ydk, region, _now(), deck_id),
+        )
+    return cur.rowcount > 0
+
+
+def delete_deck(conn: sqlite3.Connection, deck_id: int) -> bool:
+    with conn:
+        cur = conn.execute("DELETE FROM decks WHERE id = ?", (deck_id,))
+    return cur.rowcount > 0

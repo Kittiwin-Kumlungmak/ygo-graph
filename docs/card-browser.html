@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ygo-graph — raw card data browser</title>
+<style>
+  :root{
+    --bg:#ffffff;--surface:#f6f5f1;--surface2:#efeee8;
+    --text:#1a1a18;--text-secondary:#6b6a63;--text-muted:#9a998f;
+    --border:#e3e1d9;--accent:#185FA5;
+    --key:#7F77DD;--str:#1D9E75;--num:#C1611E;--used:#EEEDFE;--used-text:#26215C;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  @media (prefers-color-scheme:dark){
+    :root{
+      --bg:#262624;--surface:#302f2c;--surface2:#37362f;
+      --text:#f2f1ec;--text-secondary:#b0afa6;--text-muted:#83827a;
+      --border:#45443f;--accent:#85B7EB;
+      --key:#AFA9EC;--str:#5DCAA5;--num:#E0996A;--used:#3C3489;--used-text:#CECBF6;
+    }
+  }
+  *{box-sizing:border-box;}
+  body{font-family:var(--sans);color:var(--text);background:var(--bg);margin:0;padding:0;line-height:1.5;}
+  header{position:sticky;top:0;background:var(--bg);border-bottom:0.5px solid var(--border);padding:14px 18px;z-index:5;}
+  h1{font-size:16px;font-weight:500;margin:0 0 8px;}
+  .searchrow{display:flex;gap:10px;align-items:center;}
+  #q{flex:1;font-size:15px;padding:9px 12px;border-radius:8px;border:0.5px solid var(--border);
+    background:var(--surface);color:var(--text);font-family:var(--sans);}
+  #count{font-size:12.5px;color:var(--text-muted);white-space:nowrap;}
+  .wrap{display:flex;gap:0;height:calc(100vh - 66px);}
+  #list{width:320px;overflow:auto;border-right:0.5px solid var(--border);flex-shrink:0;}
+  .item{padding:9px 16px;border-bottom:0.5px solid var(--border);cursor:pointer;font-size:13.5px;}
+  .item:hover{background:var(--surface);}
+  .item.sel{background:var(--surface2);}
+  .item .nm{font-weight:500;}
+  .item .meta{font-size:11.5px;color:var(--text-muted);margin-top:1px;}
+  #detail{flex:1;overflow:auto;padding:18px 22px;}
+  .empty{color:var(--text-muted);font-size:14px;padding:40px 0;text-align:center;}
+  .keyfields{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;font-size:13.5px;margin:0 0 18px;}
+  .keyfields dt{color:var(--text-secondary);}
+  .keyfields dd{margin:0;font-weight:500;}
+  .sectlabel{font-size:12px;color:var(--text-secondary);text-transform:uppercase;letter-spacing:.04em;margin:0 0 8px;}
+  .legend{font-size:12px;color:var(--text-muted);margin:0 0 8px;}
+  .legend b{background:var(--used);color:var(--used-text);padding:1px 5px;border-radius:3px;font-weight:500;}
+  pre{background:var(--surface);border:0.5px solid var(--border);border-radius:8px;padding:14px 16px;
+    font-family:var(--mono);font-size:12.5px;line-height:1.65;overflow:auto;white-space:pre-wrap;word-break:break-word;margin:0;}
+  .k{color:var(--key);}
+  .s{color:var(--str);}
+  .n{color:var(--num);}
+  .b{color:var(--accent);}
+  .used{background:var(--used);border-radius:3px;padding:0 2px;}
+  .loading{padding:40px;text-align:center;color:var(--text-muted);}
+  @media (max-width:720px){
+    .wrap{flex-direction:column;height:auto;}
+    #list{width:100%;max-height:38vh;border-right:0;border-bottom:0.5px solid var(--border);}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Raw card data — ygo-graph</h1>
+  <div class="searchrow">
+    <input id="q" type="search" placeholder="Search a card name… (e.g. Dracotail Lukias)" autocomplete="off" spellcheck="false">
+    <span id="count">loading…</span>
+  </div>
+</header>
+<div class="wrap">
+  <div id="list"><div class="loading">Loading 14,422 cards…</div></div>
+  <div id="detail"><div class="empty">Search above, then click a card to see its raw data.</div></div>
+</div>
+
+<script src="card-data.js"></script>
+<script>
+(function(){
+  var CARDS = window.YGO_CARDS || [];
+  // Fields ygo-graph actually extracts into its own columns; the rest of the
+  // raw object is stored verbatim but currently unused.
+  var USED = {id:1,name:1,type:1,race:1,attribute:1,level:1,archetype:1,desc:1};
+  var listEl=document.getElementById('list');
+  var detailEl=document.getElementById('detail');
+  var qEl=document.getElementById('q');
+  var countEl=document.getElementById('count');
+  var current=null, shown=[];
+
+  countEl.textContent=CARDS.length.toLocaleString()+' cards';
+
+  function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+
+  function render(matches){
+    shown=matches;
+    if(matches.length===0){ listEl.innerHTML='<div class="loading">no matches</div>'; return; }
+    var cap=matches.slice(0,200);
+    listEl.innerHTML=cap.map(function(c,i){
+      var bans=[];
+      if(c.banlist_info){ if(c.banlist_info.ban_tcg)bans.push('TCG '+c.banlist_info.ban_tcg); }
+      return '<div class="item" data-i="'+i+'"><div class="nm">'+esc(c.name)+'</div>'+
+        '<div class="meta">'+esc(c.type||'')+(c.archetype?' · '+esc(c.archetype):'')+
+        (bans.length?' · '+esc(bans.join(', ')):'')+'</div></div>';
+    }).join('')+(matches.length>200?'<div class="loading">+'+(matches.length-200)+' more — refine search</div>':'');
+    Array.prototype.forEach.call(listEl.querySelectorAll('.item'),function(el){
+      el.onclick=function(){
+        Array.prototype.forEach.call(listEl.querySelectorAll('.item'),function(x){x.classList.remove('sel');});
+        el.classList.add('sel');
+        showCard(cap[parseInt(el.getAttribute('data-i'),10)]);
+      };
+    });
+  }
+
+  function highlightJson(obj){
+    var json=JSON.stringify(obj,null,2);
+    json=json.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    // color keys / strings / numbers / booleans; mark keys ygo-graph uses
+    json=json.replace(/"([^"\\]*(?:\\.[^"\\]*)*)"(\s*:)?/g,function(m,p1,colon){
+      if(colon){
+        var cls=USED[p1]?'k used':'k';
+        return '<span class="'+cls+'">"'+p1+'"</span>'+colon;
+      }
+      return '<span class="s">"'+p1+'"</span>';
+    });
+    json=json.replace(/\b(-?\d+\.?\d*)\b/g,'<span class="n">$1</span>');
+    json=json.replace(/\b(true|false|null)\b/g,'<span class="b">$1</span>');
+    return json;
+  }
+
+  function showCard(c){
+    current=c;
+    var kf=[['id',c.id],['name',c.name],['type',c.type],['race',c.race],
+      ['attribute',c.attribute],['level',c.level],['atk',c.atk],['def',c.def],
+      ['archetype',c.archetype||'—'],
+      ['banlist (tcg/ocg)',(c.banlist_info&&c.banlist_info.ban_tcg||'Unlimited')+' / '+(c.banlist_info&&c.banlist_info.ban_ocg||'Unlimited')]];
+    var html='<dl class="keyfields">'+kf.map(function(p){
+      return '<dt>'+esc(p[0])+'</dt><dd>'+esc(p[1]==null?'—':p[1])+'</dd>';
+    }).join('')+'</dl>';
+    html+='<p class="sectlabel">card text (desc)</p><pre>'+esc(c.desc||'(none)')+'</pre>';
+    html+='<p class="sectlabel" style="margin-top:18px;">full raw json</p>';
+    html+='<p class="legend"><b>highlighted keys</b> are the fields ygo-graph extracts into its own columns; everything else is stored verbatim but unused.</p>';
+    html+='<pre>'+highlightJson(c)+'</pre>';
+    detailEl.innerHTML=html;
+    detailEl.scrollTop=0;
+  }
+
+  function search(){
+    var q=qEl.value.trim().toLowerCase();
+    if(!q){ render([]); listEl.innerHTML='<div class="loading">type to search</div>'; return; }
+    var out=[];
+    for(var i=0;i<CARDS.length;i++){
+      if(CARDS[i].name && CARDS[i].name.toLowerCase().indexOf(q)!==-1){ out.push(CARDS[i]); if(out.length>500)break; }
+    }
+    render(out);
+  }
+
+  var t;
+  qEl.addEventListener('input',function(){clearTimeout(t);t=setTimeout(search,120);});
+  qEl.focus();
+  // convenience: preload the card the user first asked about, if present
+  var seed=CARDS.filter(function(c){return c.name==='Dracotail Lukias';});
+  if(seed.length){ qEl.value='Dracotail'; search(); }
+})();
+</script>
+</body>
+</html>

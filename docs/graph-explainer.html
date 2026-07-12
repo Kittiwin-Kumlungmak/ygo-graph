@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ygo-graph — how the knowledge graph is built</title>
+<style>
+  :root {
+    --bg:#ffffff; --surface:#f6f5f1; --surface2:#efeee8;
+    --text:#1a1a18; --text-secondary:#6b6a63; --text-muted:#9a998f;
+    --border:#e3e1d9; --accent:#185FA5;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --radius:8px;
+    --node-card-bg:#EEEDFE; --node-card-stroke:#7F77DD;
+    --node-arch-bg:#E1F5EE; --node-arch-stroke:#1D9E75;
+    --edge-mem:#1D9E75; --edge-ref:#7F77DD;
+    --reading:#EF9F27;
+    --deck-bg:#B5D4F4; --deck-stroke:#185FA5;
+    --rec-bg:#C0DD97; --rec-stroke:#3B6D11;
+    --purple-text:#26215C; --teal-text:#04342C;
+  }
+  @media (prefers-color-scheme:dark){
+    :root{
+      --bg:#262624; --surface:#302f2c; --surface2:#37362f;
+      --text:#f2f1ec; --text-secondary:#b0afa6; --text-muted:#83827a;
+      --border:#45443f; --accent:#85B7EB;
+      --node-card-bg:#3C3489; --node-card-stroke:#AFA9EC;
+      --node-arch-bg:#085041; --node-arch-stroke:#5DCAA5;
+      --edge-mem:#5DCAA5; --edge-ref:#AFA9EC;
+      --deck-bg:#185FA5; --deck-stroke:#85B7EB;
+      --rec-bg:#3B6D11; --rec-stroke:#97C459;
+      --purple-text:#CECBF6; --teal-text:#9FE1CB;
+    }
+  }
+  *{box-sizing:border-box;}
+  body{font-family:var(--sans);color:var(--text);background:var(--bg);line-height:1.6;
+    max-width:820px;margin:0 auto;padding:2rem 1.5rem 5rem;}
+  h1{font-size:23px;font-weight:500;margin:0 0 4px;}
+  h2{font-size:18px;font-weight:500;margin:0 0 10px;}
+  .sub{color:var(--text-secondary);font-size:15px;margin:0 0 1.5rem;}
+  .nav{display:flex;gap:8px;margin-bottom:1.5rem;border-bottom:0.5px solid var(--border);padding-bottom:1rem;flex-wrap:wrap;}
+  .nav button{font-size:14px;padding:8px 14px;border-radius:var(--radius);border:0.5px solid var(--border);
+    background:transparent;color:var(--text-secondary);cursor:pointer;font-family:var(--sans);}
+  .nav button:hover{background:var(--surface);}
+  .nav button.active{background:var(--surface);color:var(--text);border-color:var(--text-muted);font-weight:500;}
+  .chapter{display:none;}
+  .chapter.active{display:block;}
+  .graph-wrap{background:var(--surface);border-radius:12px;border:0.5px solid var(--border);padding:8px;margin:1rem 0;}
+  svg{width:100%;height:auto;display:block;}
+  .legend{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;color:var(--text-secondary);margin:0.5rem 2px 1rem;align-items:center;}
+  .legend .k{display:inline-flex;align-items:center;gap:6px;}
+  .lz{width:26px;height:0;border-top-width:2px;border-top-style:solid;display:inline-block;}
+  .swatch{width:14px;height:14px;border-radius:4px;display:inline-block;border:1px solid;}
+  button.act{font-size:14px;padding:8px 16px;border-radius:var(--radius);border:0.5px solid var(--text-muted);
+    background:transparent;color:var(--text);cursor:pointer;font-family:var(--sans);}
+  button.act:hover{background:var(--surface);}
+  button.act:disabled{opacity:0.4;cursor:default;}
+  .row{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;}
+  .panel{flex:1;min-width:260px;}
+  .log{font-family:var(--mono);font-size:12.5px;line-height:1.7;background:var(--surface);border-radius:var(--radius);
+    padding:12px 14px;max-height:280px;overflow:auto;border:0.5px solid var(--border);white-space:pre-wrap;}
+  .log .card{color:var(--text);font-weight:500;}
+  .log .mem{color:var(--edge-mem);}
+  .log .ref{color:var(--edge-ref);}
+  .log .none{color:var(--text-muted);}
+  .step-card{background:var(--surface);border-radius:12px;border:0.5px solid var(--border);padding:1rem 1.25rem;margin:1rem 0;}
+  .step-nav{display:flex;gap:10px;align-items:center;margin-top:1rem;}
+  .step-dot{width:8px;height:8px;border-radius:50%;background:var(--text-muted);opacity:0.35;}
+  .step-dot.on{opacity:1;background:var(--accent);}
+  .cardtext{font-size:15px;line-height:1.8;background:var(--bg);border-radius:var(--radius);padding:12px 14px;border:0.5px solid var(--border);}
+  .hl-card{background:var(--node-card-bg);color:var(--purple-text);padding:2px 5px;border-radius:4px;}
+  .hl-arch{background:var(--node-arch-bg);color:var(--teal-text);padding:2px 5px;border-radius:4px;}
+  .chip{display:inline-block;font-size:12.5px;padding:3px 9px;border-radius:20px;margin:3px 3px 0 0;
+    background:var(--surface2);color:var(--text-secondary);}
+  .chip.hit{background:var(--node-card-bg);color:var(--purple-text);}
+  .edge-box{border:0.5px solid var(--border);border-radius:var(--radius);overflow:hidden;margin-top:10px;}
+  .edge-line{display:flex;gap:10px;padding:9px 12px;font-size:12.5px;font-family:var(--mono);align-items:center;}
+  .edge-line + .edge-line{border-top:0.5px solid var(--border);}
+  .tag{font-size:11px;padding:2px 7px;border-radius:20px;font-family:var(--sans);}
+  .tag.mem{background:var(--node-arch-bg);color:var(--teal-text);}
+  .tag.ref{background:var(--node-card-bg);color:var(--purple-text);}
+  .rec-item{padding:9px 12px;border-radius:var(--radius);background:var(--surface);margin-bottom:6px;font-size:13.5px;}
+  .rec-item b{font-weight:500;}
+  .rec-reason{color:var(--text-secondary);font-size:12.5px;}
+  .hint{font-size:13px;color:var(--text-muted);}
+  code{font-family:var(--mono);font-size:0.92em;background:var(--surface);padding:1px 5px;border-radius:4px;}
+  p{margin:0.6rem 0;}
+  .callout{border-left:3px solid var(--node-card-stroke);padding:2px 0 2px 14px;margin:1rem 0;color:var(--text-secondary);font-size:14px;}
+</style>
+</head>
+<body>
+
+<h1>How ygo-graph builds its knowledge graph</h1>
+<p class="sub">A card knowledge graph is just cards (dots) joined by their relationships (lines). Three ways to see it get built.</p>
+
+<div class="nav" id="nav">
+  <button data-ch="1" class="active">1 &nbsp;Step-by-step</button>
+  <button data-ch="2">2 &nbsp;Watch it build</button>
+  <button data-ch="3">3 &nbsp;Explore &amp; deckbuild</button>
+</div>
+
+<div class="legend">
+  <span class="k"><span class="swatch" style="background:var(--node-card-bg);border-color:var(--node-card-stroke);"></span> card</span>
+  <span class="k"><span class="swatch" style="background:var(--node-arch-bg);border-color:var(--node-arch-stroke);"></span> archetype (a card family)</span>
+  <span class="k"><span class="lz" style="border-top-color:var(--edge-mem);"></span> belongs to (from the card's archetype field)</span>
+  <span class="k"><span class="lz" style="border-top-color:var(--edge-ref);border-top-style:dashed;"></span> mentions (a card name quoted in the text)</span>
+</div>
+
+<section class="chapter active" id="ch1">
+  <h2>One card becomes part of the graph</h2>
+  <p>We walk a single real card — <b>The White Stone of Legend</b> — through the exact steps the builder runs, and watch two edges get created.</p>
+  <div class="step-card" id="step-body"></div>
+  <div class="graph-wrap"><svg id="mini" viewBox="0 0 380 250" role="img" aria-label="mini graph of White Stone of Legend"></svg></div>
+  <div class="step-nav">
+    <button class="act" id="prev">Back</button>
+    <button class="act" id="next">Next</button>
+    <span id="dots" style="display:flex;gap:6px;margin-left:8px;"></span>
+  </div>
+</section>
+
+<section class="chapter" id="ch2">
+  <h2>Watch the whole graph construct itself</h2>
+  <p>Nine cards, no edges yet. Press run: the builder reads each card in turn, checks its archetype field and scans its text, and draws every relationship it finds. Watch <b>Ash Blossom</b> and <b>Maxx "C"</b> at the bottom — they name nothing and belong to no family, so they stay unconnected. That is normal: not every node has edges.</p>
+  <div style="margin:0.5rem 0 0.25rem;"><button class="act" id="run">Run extraction &#9654;</button></div>
+  <div class="row">
+    <div class="graph-wrap panel" style="flex:2;min-width:320px;"><svg id="build" viewBox="0 0 720 470" role="img" aria-label="graph building animation"></svg></div>
+    <div class="panel"><div class="log" id="log"><span class="none">Press “Run extraction” to begin.</span></div></div>
+  </div>
+</section>
+
+<section class="chapter" id="ch3">
+  <h2>Explore the finished graph — and use it to deckbuild</h2>
+  <p>This is what all the extraction was <i>for</i>. Click cards to add them to your deck. The graph then walks outward along the edges and lights up connected cards in green — those are the suggestions, each with the reason it surfaced. That outward walk is the whole point of storing relationships as a graph.</p>
+  <div style="margin:0.25rem 0 0.5rem;"><button class="act" id="reset">Clear deck</button> <span class="hint" id="deckhint">Tip: start by clicking “Blue-Eyes W.D.”</span></div>
+  <div class="row">
+    <div class="graph-wrap panel" style="flex:2;min-width:320px;"><svg id="explore" viewBox="0 0 720 470" role="img" aria-label="interactive graph"></svg></div>
+    <div class="panel">
+      <p style="font-size:13px;color:var(--text-secondary);margin:0 0 6px;">Your deck</p>
+      <div id="deck-list" style="font-size:13.5px;margin-bottom:14px;"><span class="hint">nothing selected</span></div>
+      <p style="font-size:13px;color:var(--text-secondary);margin:0 0 6px;">Suggested by the graph</p>
+      <div id="rec-list"><span class="hint">—</span></div>
+    </div>
+  </div>
+</section>
+
+<script>
+(function(){
+  var NODES=[
+    {id:'arch_be',label:'Blue-Eyes',kind:'arch',x:175,y:78},
+    {id:'bewd',label:'Blue-Eyes W.D.',full:'Blue-Eyes White Dragon',kind:'card',x:175,y:215,arch:'arch_be',cardId:89631139,
+      text:'This legendary dragon is a powerful engine of destruction.',note:'Normal Monster — plain flavour text, no card names inside.'},
+    {id:'stone',label:'White Stone',full:'The White Stone of Legend',kind:'card',x:52,y:150,arch:'arch_be',cardId:30576089,
+      text:'If this card is sent to the GY: You can add 1 "Blue-Eyes White Dragon" from your Deck to your hand.'},
+    {id:'sage',label:'Sage of Blue',full:'Sage with Eyes of Blue',kind:'card',x:58,y:318,arch:'arch_be',cardId:79814787,
+      text:'When a monster declares an attack: You can add 1 "Blue-Eyes White Dragon" from your Deck to your hand.'},
+    {id:'alt',label:'Alt. White Dragon',full:'Blue-Eyes Alternative White Dragon',kind:'card',x:182,y:368,arch:'arch_be',cardId:38517737,
+      text:'You can reveal 1 "Blue-Eyes White Dragon" in your hand; Special Summon this card from your hand.'},
+    {id:'arch_dm',label:'Dark Magician',kind:'arch',x:545,y:78},
+    {id:'dm',label:'Dark Magician',full:'Dark Magician',kind:'card',x:545,y:215,arch:'arch_dm',cardId:46986414,
+      text:'The ultimate wizard in terms of attack and defense.',note:'Normal Monster — no card names inside.'},
+    {id:'dmg',label:'DM Girl',full:'Dark Magician Girl',kind:'card',x:668,y:150,arch:'arch_dm',cardId:38033121,
+      text:'This card gains 300 ATK for every "Dark Magician" in either GY.'},
+    {id:'rod',label:"Magician's Rod",full:"Magician's Rod",kind:'card',x:662,y:322,arch:'arch_dm',cardId:6511113,
+      text:'You can add 1 Spell/Trap that mentions "Dark Magician" from your Deck to your hand.'},
+    {id:'ash',label:'Ash Blossom',full:'Ash Blossom & Joyous Spring',kind:'card',x:328,y:405,cardId:14558127,
+      text:'Negates an effect that would add a card from the Deck to the hand.',note:'Hand trap — no archetype, names no card.'},
+    {id:'maxx',label:'Maxx "C"',full:'Maxx "C"',kind:'card',x:404,y:405,cardId:23434538,
+      text:"Draw 1 card for each monster your opponent Special Summons.",note:'Hand trap — no archetype, names no card.'}
+  ];
+  var EDGES=[
+    {f:'bewd',t:'arch_be',type:'mem'},{f:'stone',t:'arch_be',type:'mem'},{f:'sage',t:'arch_be',type:'mem'},
+    {f:'alt',t:'arch_be',type:'mem'},{f:'dm',t:'arch_dm',type:'mem'},{f:'dmg',t:'arch_dm',type:'mem'},{f:'rod',t:'arch_dm',type:'mem'},
+    {f:'stone',t:'bewd',type:'ref'},{f:'sage',t:'bewd',type:'ref'},{f:'alt',t:'bewd',type:'ref'},
+    {f:'dmg',t:'dm',type:'ref'},{f:'rod',t:'dm',type:'ref'}
+  ];
+  var N={}; NODES.forEach(function(n){N[n.id]=n;});
+  function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+  function rad(n){return n.kind==='arch'?30:24;}
+
+  function edgeLine(a,b){
+    var dx=b.x-a.x, dy=b.y-a.y, d=Math.sqrt(dx*dx+dy*dy)||1;
+    var ux=dx/d, uy=dy/d;
+    return {x1:a.x+ux*rad(a), y1:a.y+uy*rad(a), x2:b.x-ux*rad(b), y2:b.y-uy*rad(b)};
+  }
+
+  function drawGraph(svgId, opts){
+    opts=opts||{};
+    var edgeState=opts.edgeState||{};
+    var nodeState=opts.nodeState||{};
+    var clickable=opts.clickable;
+    var parts=[];
+    EDGES.forEach(function(e,i){
+      var L=edgeLine(N[e.f],N[e.t]);
+      var vis=edgeState.all? true : (edgeState.visible? edgeState.visible.has(i): true);
+      var cls=e.type==='mem'?'edge-mem':'edge-ref';
+      var dash=e.type==='ref'?' stroke-dasharray="5 4"':'';
+      var op= edgeState.hidden? 0 : (vis?1:0);
+      parts.push('<line id="'+svgId+'-e'+i+'" x1="'+L.x1+'" y1="'+L.y1+'" x2="'+L.x2+'" y2="'+L.y2+
+        '" stroke="var(--'+(e.type==='mem'?'edge-mem':'edge-ref')+')" stroke-width="2"'+dash+
+        ' style="opacity:'+op+';transition:opacity .45s ease;"/>');
+    });
+    NODES.forEach(function(n){
+      var st=nodeState[n.id]||{};
+      var cls='node '+(n.kind==='arch'?'node-arch':'node-card');
+      var extra='';
+      if(st.dim) extra+=';opacity:.28';
+      var stroke = n.kind==='arch'?'var(--node-arch-stroke)':'var(--node-card-stroke)';
+      var fill = n.kind==='arch'?'var(--node-arch-bg)':'var(--node-card-bg)';
+      var sw=2;
+      if(st.reading){stroke='var(--reading)';sw=3;}
+      if(st.deck){fill='var(--deck-bg)';stroke='var(--deck-stroke)';sw=3;}
+      if(st.rec){fill='var(--rec-bg)';stroke='var(--rec-stroke)';sw=3;}
+      var cursor=(clickable&&n.kind==='card')?'cursor:pointer;':'';
+      var g='<g id="'+svgId+'-n-'+n.id+'" data-id="'+n.id+'" style="'+cursor+extra+'">';
+      if(n.kind==='arch'){
+        var w=Math.max(66,n.label.length*7.2);
+        g+='<rect x="'+(n.x-w/2)+'" y="'+(n.y-17)+'" width="'+w+'" height="34" rx="17" fill="'+fill+'" stroke="'+stroke+'" stroke-width="'+sw+'"/>';
+        g+='<text x="'+n.x+'" y="'+(n.y+4)+'" text-anchor="middle" font-size="12.5" font-family="var(--sans)" fill="var(--teal-text)" style="font-weight:500;">'+esc(n.label)+'</text>';
+      }else{
+        g+='<circle cx="'+n.x+'" cy="'+n.y+'" r="24" fill="'+fill+'" stroke="'+stroke+'" stroke-width="'+sw+'"/>';
+        g+='<text x="'+n.x+'" y="'+(n.y+40)+'" text-anchor="middle" font-size="11.5" font-family="var(--sans)" fill="var(--text)">'+esc(n.label)+'</text>';
+      }
+      g+='</g>';
+      parts.push(g);
+    });
+    document.getElementById(svgId).innerHTML=parts.join('');
+  }
+
+  var edgesOf={}; NODES.forEach(function(n){edgesOf[n.id]=[];});
+  EDGES.forEach(function(e,i){edgesOf[e.f].push(i);});
+
+  var mini=(function(){
+    var steps=[
+      {t:'Step 1 — start with one card',
+       h:function(){return '<p>Every card is a <b>node</b>. Here is one real card, with the exact text printed on it:</p>'+
+         '<p style="font-size:15px;font-weight:500;margin:.6rem 0 .3rem;">The White Stone of Legend</p>'+
+         '<div class="cardtext">'+esc(N.stone.text)+'</div>'+
+         '<p class="hint" style="margin-top:.6rem;">Goal: find every other card or family this one relates to, and record each as an <b>edge</b> (a line).</p>';},
+       edges:0},
+      {t:'Step 2 — we already hold a dictionary of every name',
+       h:function(){return '<p>From the ~14,000 cards already stored, we build one lookup list of every <b>card name</b> and every <b>archetype name</b>. A tiny slice of it:</p>'+
+         '<div style="margin:.5rem 0;">'+
+         ['Blue-Eyes White Dragon','Blue-Eyes','Dark Magician','Dark Magician Girl','Ash Blossom & Joyous Spring','Maxx "C"'].map(function(x){
+           return '<span class="chip'+(x==='Blue-Eyes White Dragon'||x==='Blue-Eyes'?' hit':'')+'">'+esc(x)+'</span>';}).join('')+'</div>'+
+         '<p class="hint">This is called a <i>gazetteer</i>: a fixed list of known names to search for. Because the list of valid answers is complete, exact matching is the right tool — no AI guessing needed.</p>';},
+       edges:0},
+      {t:'Step 3 — scan the text, take the longest match',
+       h:function(){return '<p>We slide across the card text and match against the dictionary. The text contains a quoted name:</p>'+
+         '<div class="cardtext">If this card is sent to the GY: You can add 1 "<span class="hl-card">Blue-Eyes White Dragon</span>" from your Deck to your hand.</div>'+
+         '<p><b>Longest match wins.</b> “Blue-Eyes” is also in the dictionary and sits inside this phrase, but the longer, more specific <span class="hl-card">Blue-Eyes White Dragon</span> claims those words first — so we get one precise mention, not two overlapping ones.</p>'+
+         '<p class="hint">In official text a card name is always in double quotes — that quoting is what we anchor on, which is also why “<span class="hl-card">Blue-Eyes White Dragon</span>” is a card <b>mention</b> while a phrase like “Blue-Eyes monster” (a whole family) is not.</p>'+
+         '<p class="hint">It was in quotes, so confidence = 1.00 (a named card is unambiguous).</p>';},
+       edges:0},
+      {t:'Step 4 — also read the structured archetype field',
+       h:function(){return '<p>Not everything is buried in text. The card data also carries a tidy field:</p>'+
+         '<div class="cardtext"><code>archetype: "Blue-Eyes"</code></div>'+
+         '<p>That is a relationship handed to us for free — no scanning required. White Stone <b>belongs to</b> the <span class="hl-arch">Blue-Eyes</span> family.</p>';},
+       edges:0},
+      {t:'Step 5 — turn each finding into an edge',
+       h:function(){return '<p>Two findings, two rows written to the <code>edges</code> table:</p>'+
+         '<div class="edge-box">'+
+         '<div class="edge-line"><span class="tag mem">belongs to</span><span style="flex:1;">White Stone → <b>Blue-Eyes</b> (archetype)</span><span class="hint">from field</span></div>'+
+         '<div class="edge-line"><span class="tag ref">mentions</span><span style="flex:1;">White Stone → <b>Blue-Eyes White Dragon</b></span><span class="hint">conf 1.00</span></div>'+
+         '</div>'+
+         '<p class="hint" style="margin-top:.7rem;">Two edge <i>types</i> kept separate on purpose: “belongs to a family” and “names another card” mean different things when we later recommend cards.</p>';},
+       edges:2},
+      {t:'Step 6 — the card is now wired into the graph',
+       h:function(){return '<p>White Stone is no longer an island. It now has a solid line to its family and a dashed line to the card it fetches. Repeat this for all ~14,000 cards and the whole graph appears.</p>'+
+         '<p class="callout">That is the entire method: read each card once, pull relationships out of its text and fields, store them as typed edges. Chapter 2 shows it happening across many cards at once.</p>';},
+       edges:99}
+    ];
+    var i=0;
+    function renderMini(showEdges){
+      var vis=new Set();
+      var subEdges=[{f:'stone',t:'arch_be',type:'mem'},{f:'stone',t:'bewd',type:'ref'}];
+      var sub=[N.stone,N.bewd,N.arch_be];
+      var pos={stone:{x:80,y:125},bewd:{x:295,y:60},arch_be:{x:295,y:190}};
+      var parts=[];
+      if(showEdges>=1){
+        subEdges.forEach(function(e){
+          var a=pos[e.f],b=pos[e.t];
+          var dx=b.x-a.x,dy=b.y-a.y,d=Math.sqrt(dx*dx+dy*dy)||1,ux=dx/d,uy=dy/d;
+          var ra=24, rb=(e.t==='arch_be'?30:24);
+          var dash=e.type==='ref'?' stroke-dasharray="5 4"':'';
+          parts.push('<line x1="'+(a.x+ux*ra)+'" y1="'+(a.y+uy*ra)+'" x2="'+(b.x-ux*rb)+'" y2="'+(b.y-uy*rb)+'" stroke="var(--'+(e.type==='mem'?'edge-mem':'edge-ref')+')" stroke-width="2"'+dash+' style="transition:opacity .4s;"/>');
+        });
+      }
+      [['stone','White Stone','card'],['bewd','Blue-Eyes W.D.','card'],['arch_be','Blue-Eyes','arch']].forEach(function(p){
+        var P=pos[p[0]];
+        if(p[2]==='arch'){
+          parts.push('<rect x="'+(P.x-42)+'" y="'+(P.y-17)+'" width="84" height="34" rx="17" fill="var(--node-arch-bg)" stroke="var(--node-arch-stroke)" stroke-width="2"/>'+
+            '<text x="'+P.x+'" y="'+(P.y+4)+'" text-anchor="middle" font-size="12.5" fill="var(--teal-text)" style="font-weight:500;">'+p[1]+'</text>');
+        }else{
+          parts.push('<circle cx="'+P.x+'" cy="'+P.y+'" r="24" fill="var(--node-card-bg)" stroke="var(--node-card-stroke)" stroke-width="2"/>'+
+            '<text x="'+P.x+'" y="'+(P.y+40)+'" text-anchor="middle" font-size="11.5" fill="var(--text)">'+p[1]+'</text>');
+        }
+      });
+      document.getElementById('mini').innerHTML=parts.join('');
+    }
+    function show(){
+      var s=steps[i];
+      document.getElementById('step-body').innerHTML='<h2 style="font-size:16px;margin:0 0 .4rem;">'+s.t+'</h2>'+s.h();
+      renderMini(s.edges>=2?(s.edges>=99?2:2):(i>=5?2:(s.edges? s.edges:0))>0?2:0);
+      renderMini(i>=4?2:0);
+      document.getElementById('prev').disabled=(i===0);
+      document.getElementById('next').disabled=(i===steps.length-1);
+      var dots=steps.map(function(_,k){return '<span class="step-dot'+(k===i?' on':'')+'"></span>';}).join('');
+      document.getElementById('dots').innerHTML=dots;
+    }
+    document.getElementById('next').onclick=function(){if(i<steps.length-1){i++;show();}};
+    document.getElementById('prev').onclick=function(){if(i>0){i--;show();}};
+    return {show:show};
+  })();
+
+  function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
+  var buildOrder=['stone','sage','alt','bewd','dm','dmg','rod','ash','maxx'];
+  var running=false;
+  function initBuild(){
+    drawGraph('build',{edgeState:{hidden:true}});
+    document.getElementById('log').innerHTML='<span class="none">Press “Run extraction” to begin.</span>';
+  }
+  async function runBuild(){
+    if(running)return; running=true;
+    document.getElementById('run').disabled=true;
+    drawGraph('build',{edgeState:{hidden:true}});
+    var log=document.getElementById('log'); log.innerHTML='';
+    var count=0;
+    for(var k=0;k<buildOrder.length;k++){
+      var id=buildOrder[k]; var n=N[id];
+      var ns={}; ns[id]={reading:true};
+      drawGraph('build',{edgeState:{hidden:true},nodeState:ns});
+      revealUpTo(count);
+      log.innerHTML+='<div><span class="card">read: '+esc(n.full)+'</span></div>';
+      await sleep(520);
+      var my=edgesOf[id];
+      if(my.length===0){
+        log.innerHTML+='<div class="none">   · no family, names no card → 0 edges</div>';
+      }else{
+        for(var m=0;m<my.length;m++){
+          var e=EDGES[my[m]];
+          if(e.type==='mem') log.innerHTML+='<div class="mem">   + belongs to '+esc(N[e.t].label)+'</div>';
+          else log.innerHTML+='<div class="ref">   + mentions '+esc(N[e.t].full)+'</div>';
+          count++;
+        }
+      }
+      drawGraph('build',{edgeState:{hidden:true}});
+      revealUpTo(count);
+      log.scrollTop=log.scrollHeight;
+      await sleep(360);
+    }
+    log.innerHTML+='<div style="margin-top:6px;"><b>done — '+count+' edges from 9 cards.</b></div>';
+    log.innerHTML+='<div class="none">Ash Blossom &amp; Maxx "C" stay unconnected: universal staples, not tied to any family.</div>';
+    log.scrollTop=log.scrollHeight;
+    document.getElementById('run').textContent='Replay ↺';
+    document.getElementById('run').disabled=false;
+    running=false;
+  }
+  function revealUpTo(count){
+    var shown=0;
+    for(var k=0;k<buildOrder.length;k++){
+      var my=edgesOf[buildOrder[k]];
+      for(var m=0;m<my.length;m++){
+        if(shown<count){
+          var el=document.getElementById('build-e'+my[m]); if(el) el.style.opacity=1;
+        }
+        shown++;
+      }
+    }
+  }
+  document.getElementById('run').onclick=runBuild;
+
+  var deck=new Set();
+  var archMembers={}; NODES.forEach(function(n){if(n.kind==='arch')archMembers[n.id]=[];});
+  NODES.forEach(function(n){if(n.arch)archMembers[n.arch].push(n.id);});
+  var refPairs=EDGES.filter(function(e){return e.type==='ref';}).map(function(e){return [e.f,e.t];});
+
+  function computeRecs(){
+    var recs={};
+    deck.forEach(function(d){
+      var node=N[d];
+      if(node.arch){
+        archMembers[node.arch].forEach(function(m){
+          if(m!==d && !deck.has(m)){
+            (recs[m]=recs[m]||[]).push('shares the '+N[node.arch].label+' family');
+          }
+        });
+      }
+      refPairs.forEach(function(p){
+        var other=null;
+        if(p[0]===d) other=p[1]; else if(p[1]===d) other=p[0];
+        if(other && !deck.has(other) && N[other].kind==='card'){
+          (recs[other]=recs[other]||[]).push('mention link with '+node.full);
+        }
+      });
+    });
+    return recs;
+  }
+  function renderExplore(){
+    var recs=computeRecs();
+    var ns={};
+    NODES.forEach(function(n){
+      if(deck.has(n.id)) ns[n.id]={deck:true};
+      else if(recs[n.id]) ns[n.id]={rec:true};
+      else if(deck.size>0) ns[n.id]={dim:true};
+    });
+    drawGraph('explore',{edgeState:{all:true},nodeState:ns,clickable:true});
+    document.querySelectorAll('#explore [data-id]').forEach(function(g){
+      var id=g.getAttribute('data-id');
+      if(N[id].kind!=='card')return;
+      g.onclick=function(){ if(deck.has(id))deck.delete(id); else deck.add(id); renderExplore(); };
+    });
+    var dl=document.getElementById('deck-list');
+    if(deck.size===0){ dl.innerHTML='<span class="hint">nothing selected</span>'; }
+    else{ dl.innerHTML=Array.from(deck).map(function(id){return '• '+esc(N[id].full);}).join('<br>'); }
+    document.getElementById('deckhint').style.display=deck.size?'none':'inline';
+    var rl=document.getElementById('rec-list');
+    var ids=Object.keys(recs).sort(function(a,b){return recs[b].length-recs[a].length;});
+    if(ids.length===0){ rl.innerHTML='<span class="hint">'+(deck.size? 'no further connections':'—')+'</span>'; return; }
+    rl.innerHTML=ids.map(function(id){
+      var reasons=recs[id].filter(function(v,i,a){return a.indexOf(v)===i;});
+      return '<div class="rec-item"><b>'+esc(N[id].full)+'</b><div class="rec-reason">'+reasons.map(esc).join(' · ')+'</div></div>';
+    }).join('');
+  }
+
+  document.getElementById('reset').onclick=function(){deck.clear();renderExplore();};
+
+  document.querySelectorAll('#nav button').forEach(function(b){
+    b.onclick=function(){
+      document.querySelectorAll('#nav button').forEach(function(x){x.classList.remove('active');});
+      b.classList.add('active');
+      var ch=b.getAttribute('data-ch');
+      ['1','2','3'].forEach(function(c){document.getElementById('ch'+c).classList.toggle('active',c===ch);});
+      if(ch==='2') initBuild();
+      if(ch==='3') renderExplore();
+    };
+  });
+
+  mini.show();
+  initBuild();
+  renderExplore();
+})();
+</script>
+</body>
+</html>
