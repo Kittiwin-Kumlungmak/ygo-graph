@@ -1,11 +1,16 @@
 # TODOS
 
-## Generic mention constraints (T5 follow-up)
+## T9 — discovery-first frontend
 
-- **Priority:** P1
-- **Description:** Extract category constraints that name a class rather than one card: "a Level 4 or lower monster that mentions it", "a FIRE monster", "a \"Blue-Eyes\" monster". These are real relationships but resolve to `dst_label` (a filter), not a single `dst` card id.
-- **Note:** The "monster that mentions X" case is a *query over the mention graph already built by T5*, so it stacks on top of the concrete-mention pass rather than competing with it.
-- **Scope:** Needs a small grammar for the class phrases; deferred out of the T5 core per design decision.
+- **Priority:** P0
+- **Description:** The Next.js rebuild per DESIGN.md rev 2: Explore mode (Cytoscape graph over `/api/explore` + `/api/combos`, frontier-glow emphasis, expand-on-click, verb-labeled edges, combo rail), Build mode (fast grid), client-side deck state (fixes the htmx round-trip), OCG default, click-to-inspect, add-time copy caps, saved decks via `/api/decks`.
+- **Depends on:** T8 (done) — the API contract is live.
+
+## Generic NON-archetype constraints (follow-up)
+
+- **Priority:** P2
+- **Description:** Archetype references ("a \"Sky Striker\" card") are now extracted as `archetype_ref` edges (T8a). What remains: pure attribute/type/level classes with no archetype name — "a Level 4 or lower FIRE monster", "a Dragon monster". These need attribute/type/level edge dimensions.
+- **Scope:** A second grammar over card text; the archetype half shipped in T8a.
 
 ## Master Duel Support (v1.5)
 
@@ -46,6 +51,7 @@
 
 ## Completed
 
+- **v0.4.0.0 (2026-07-09):** T8 discovery data layer — archetype-ref edges + verb classification (recall fix: real deck 0→114 combo lines), discovery tracer (`explore`/`combos`), explore/combos/decks/status API + CORS, DESIGN.md. 132 tests, 97% coverage. Combo-line gate passed on real decks.
 - **v0.3.0.0 (2026-07-09):** T6 advisor + deck builder (advise/deck/report/serve/ui) and T7 self-hosted images. Sectioned mention-weighted advisor, `.ydk` legality, thin FastAPI, zero-build htmx UI. 103 tests, 97% coverage. Dogfood gate passed on a real Blue-Eyes deck.
 - **v0.2.0.0 (2026-07-03):** T5 edge extraction — archetype-membership + quote-anchored `mentions` passes, `extract`/`stats` CLI commands. 46 tests, 98% coverage. Live: 12,065 edges from 14,422 cards.
 - **v0.1.0.0 (2026-07-03):** T1–T4 ingest pipeline. 33 tests, 98% coverage, all safety regressions verified.

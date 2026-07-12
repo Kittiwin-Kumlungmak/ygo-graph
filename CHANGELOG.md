@@ -2,6 +2,45 @@
 
 All notable changes to ygo-graph will be documented in this file.
 
+## [0.4.0.0] — 2026-07-09
+
+The discovery data layer — the graph learns what cards DO, so it can surface
+combo lines and cards you didn't know existed (the "telescope, not mirror"
+hero feature).
+
+### Added
+
+- **T8a archetype-ref edges + verb classification** (`extract.py`, `verbs.py`):
+  closes the recall hole a repo-grounded review measured — modern text says
+  *"add 1 'Sky Striker' card"* (an archetype), not a card name, so competitive
+  decks had zero mention edges. New `archetype_ref` edges (+6,056 live) plus a
+  sentence-scoped verb classifier (`searches`/`summons`/`revives`/`discards`/
+  `material`/`material_for`/`treated_as`) with precedence, negation guard, and
+  identity handling. 74% verb coverage. `edges.verb` column + guarded migration.
+  Real Dracotail deck: 0 → 114 discoverable combo lines.
+- **T8c discovery tracer** (`trace.py`): `explore(card, region)` returns
+  bidirectional 1-hop neighbors (a vanilla payoff like Blue-Eyes White Dragon is
+  100% inbound — "who summons/revives this"); `combos(deck, region)` returns
+  ranked, shape-deduped, direction-correct combo lines. Hub-damped, banlist
+  attached-not-filtered.
+- **Discovery + persistence API** (`serve.py`): `GET /api/explore`,
+  `POST /api/combos`, saved-deck CRUD (`/api/decks`), `GET /api/status`, and CORS
+  on all routes including `/images` (for the future Cytoscape canvas client).
+- **DESIGN.md**: discovery-first design system (dark card-forward pro-tool,
+  millennium-gold + discovery-blue, verb-labeled edges, combo rail).
+
+### Changed
+
+- Split the `material` verb into `material`/`material_for` so combo narration
+  points the right way ("X is Summoned using Y" vs "X is material for Y").
+
+### Notes
+
+- Gate: the combo-line tracer was validated on real decks before building the API
+  (`scripts/trace_gate.py`); the user judged the lines sensible/playable.
+- Still deferred: the T9 frontend rebuild (Cytoscape Explore mode, Build mode,
+  client-side deck state) and generic non-archetype constraints.
+
 ## [0.3.0.0] — 2026-07-09
 
 The deckbuilding advisor and builder — the product the graph was built for.

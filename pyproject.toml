@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ygo-graph"
-version = "0.3.0.0"
+version = "0.4.0.0"
 description = "Yu-Gi-Oh card knowledge graph and deckbuilding advisor"
 requires-python = ">=3.11"
 dependencies = [
